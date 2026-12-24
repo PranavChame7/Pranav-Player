@@ -165,7 +165,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-@OptIn(UnstableApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(UnstableApi::class, ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun VideoPlayerScreen(
     mediaUri: String,
@@ -507,10 +507,16 @@ fun VideoPlayerScreen(
         }
         player.addListener(listener)
 
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_USER_LEAVE_HINT && prefs.autoEnterPip && player.isPlaying && !isVaultItem && !handingOffToPopup) {
+        val leaveHintListener = Runnable {
+            if (prefs.autoEnterPip && player.isPlaying && !isVaultItem && !handingOffToPopup) {
                 enterPipMode(activity, videoWidth, videoHeight)
-            } else if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true && !handingOffToPopup) {
+            }
+        }
+        val componentActivity = activity as? androidx.activity.ComponentActivity
+        componentActivity?.addOnUserLeaveHintListener(leaveHintListener)
+
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true && !handingOffToPopup) {
                 persistNow()
                 player.pause()
             }
@@ -518,6 +524,7 @@ fun VideoPlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
 
         onDispose {
+            componentActivity?.removeOnUserLeaveHintListener(leaveHintListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
             persistNow()
             player.removeListener(listener)
@@ -1104,7 +1111,6 @@ fun VideoPlayerScreen(
                     ActivePlayerSheet.SPEED -> AdaptivePlayerSheet(isLandscape, "Playback Speed", { activeSheet = ActivePlayerSheet.NONE }) {
                         Text("Speed: %.2f× (Pitch Corrected)".format(playbackSpeed), style = MaterialTheme.typography.titleMedium)
                         Slider(value = playbackSpeed, onValueChange = { playbackSpeed = (it * 20).toInt() / 20f; player.playbackParameters = PlaybackParameters(playbackSpeed) }, valueRange = 0.25f..4.0f)
-                        @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f).forEach { sp ->
                                 FilterChip(selected = abs(playbackSpeed - sp) < 0.02f, onClick = { playbackSpeed = sp; player.playbackParameters = PlaybackParameters(sp) }, label = { Text("${sp}×") })
@@ -1160,7 +1166,6 @@ fun VideoPlayerScreen(
                         ChaptersAndBookmarksSheetContent(chapters, bookmarks, currentPosMs, { player.seekTo(it); activeSheet = ActivePlayerSheet.NONE }, { viewModel.addBookmark(mediaKey, it, "Bookmark ${bookmarks.size + 1}") }, viewModel::deleteBookmark)
                     }
                     ActivePlayerSheet.SLEEP_TIMER -> AdaptivePlayerSheet(isLandscape, "Sleep Timer (5s Fade)", { activeSheet = ActivePlayerSheet.NONE }) {
-                        @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(0, 15, 30, 45, 60, 90).forEach { m ->
                                 FilterChip(selected = false, onClick = { sleepTimerEndMs = if (m == 0) 0L else System.currentTimeMillis() + m * 60_000L; player.volume = 1f; hudText = if (m == 0) "Sleep Timer Off" else "Sleep Timer: ${m}m"; activeSheet = ActivePlayerSheet.NONE }, label = { Text(if (m == 0) "Off" else "$m min") })

@@ -56,7 +56,6 @@ class PranavPlayerApp : Application(), SingletonImageLoader.Factory {
             // Full 32-bit ARGB_8888 hardware-backed sharp thumbnails — zero color banding
             .bitmapConfig(Bitmap.Config.ARGB_8888)
             .allowHardware(true)
-            .videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             .memoryCache {
                 MemoryCache.Builder()
                     // Generous 20% foreground RAM cache for instant 120–144Hz scrolling across 500+ videos

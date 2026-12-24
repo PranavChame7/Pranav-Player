@@ -61,7 +61,7 @@ fun GestureGuideScreen(
                     GuideRow("Right vertical swipe", "Volume 0–100% → 200% Rust Boost")
                     GuideRow("Horizontal swipe", "Precision scrub with 16:9 frame preview")
                     GuideRow("Double-tap left / right", "Skip ±${prefs.doubleTapSeekSeconds}s")
-                    GuideRow("Long-press hold", "Temporary ${prefs.holdFastForwardSpeed}x fast-forward")
+                    GuideRow("Long-press hold", "Temporary ${prefs.longPressSpeed}x fast-forward")
                     GuideRow("Pinch / pan", "Zoom 50%–400% with magnetic 100% snap")
                 }
             }

@@ -29,6 +29,7 @@ import com.pranavplayer.app.MainActivity
 import com.pranavplayer.app.core.datastore.MusicQueueCheckpoint
 import com.pranavplayer.app.core.datastore.PersistedQueueItem
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
+import com.pranavplayer.app.feature.widget.WidgetStateStore
 import com.pranavplayer.core.nativebridge.DspSettings
 import com.pranavplayer.core.nativebridge.RustAudioProcessor
 import dagger.hilt.android.AndroidEntryPoint
@@ -63,7 +64,7 @@ class PranavPlaybackService : MediaSessionService() {
         ensurePlaybackNotificationChannel()
 
         val rustProcessor = sharedAudioProcessor
-        val renderersFactory = object : NextRenderersFactory(this) {
+        val renderersFactory = object : NextRenderersFactory(this@PranavPlaybackService) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
@@ -243,6 +244,16 @@ class PranavPlaybackService : MediaSessionService() {
         exoPlayer = null
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun syncWidgetSnapshot(player: Player) {
+        val md = player.currentMediaItem?.mediaMetadata
+        val title = md?.title?.toString().orEmpty().ifBlank { "Pranav Player" }
+        val artist = md?.artist?.toString().orEmpty().ifBlank { "100% Offline Music" }
+        val isPlaying = player.isPlaying
+        serviceScope.launch(Dispatchers.IO) {
+            WidgetStateStore.update(this@PranavPlaybackService, title, artist, isPlaying)
+        }
     }
 
     private fun persistQuickCheckpoint(player: Player) {

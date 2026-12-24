@@ -214,6 +214,8 @@ fun SettingsScreen(
     onOpenHyperOsGuard: () -> Unit,
     onOpenQuickGuide: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenGestureGuide: () -> Unit = {},
+    onOpenStudio: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

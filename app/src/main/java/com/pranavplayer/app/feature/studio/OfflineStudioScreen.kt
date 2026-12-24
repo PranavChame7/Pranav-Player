@@ -261,7 +261,7 @@ class OfflineStudioViewModel @Inject constructor(
         if (_uiState.value.isBusy) return@launch
         _uiState.value = _uiState.value.copy(isBusy = true, activeJobLabel = "Hashing local media via Rust 64-bit hasher…", progressFraction = 0.2f)
         val result = withContext(Dispatchers.IO) {
-            val videos = mediaStoreRepository.loadVideos()
+            val videos = mediaStoreRepository.queryAllVideos()
             val bySize = videos.filter { it.sizeBytes >= 65_536L }.groupBy { it.sizeBytes }.filterValues { it.size >= 2 }
             val hashed = mutableMapOf<String, MutableList<Pair<String, String>>>()
             val sizes = mutableMapOf<String, Long>()
@@ -353,7 +353,7 @@ class OfflineStudioViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OfflineStudioScreen(
     onBack: () -> Unit,

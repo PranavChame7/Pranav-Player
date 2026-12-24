@@ -54,6 +54,10 @@ class UserPreferencesRepository @Inject constructor(
                 motionIntensity = enumOr(p[K.MOTION_INTENSITY], MotionIntensity.ULTRA_3D),
                 gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: true,
                 thumbnailCacheMaxMb = p[K.THUMB_CACHE_MB] ?: 200,
+                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.CYAN_VIOLET),
+                fftVisualizerMode = enumOr(p[K.FFT_MODE], FftVisualizerMode.AURORA_BARS),
+                lastBackupAt = p[K.LAST_BACKUP_AT] ?: 0L,
+                monthlyBackupReminder = p[K.MONTHLY_BACKUP_REMINDER] ?: true,
                 folderViewMode = enumOr(p[K.FOLDER_VIEW], FolderViewMode.FLAT),
                 musicFolderViewMode = enumOr(p[K.MUSIC_FOLDER_VIEW], FolderViewMode.FLAT),
                 videoLayoutMode = enumOr(p[K.VIDEO_LAYOUT], VideoLayoutMode.DETAILED_LIST),
@@ -117,6 +121,10 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setMotionIntensity(intensity: MotionIntensity) { dataStore.edit { it[K.MOTION_INTENSITY] = intensity.name } }
     suspend fun setGyroParallaxEnabled(enabled: Boolean) { dataStore.edit { it[K.GYRO_PARALLAX] = enabled } }
     suspend fun setThumbnailCacheMaxMb(mb: Int) { dataStore.edit { it[K.THUMB_CACHE_MB] = if (mb <= 0) 0 else mb.coerceIn(100, 1024) } }
+    suspend fun setAccentPreset(preset: AccentPreset) { dataStore.edit { it[K.ACCENT_PRESET] = preset.name } }
+    suspend fun setFftVisualizerMode(mode: FftVisualizerMode) { dataStore.edit { it[K.FFT_MODE] = mode.name } }
+    suspend fun setLastBackupAt(epochMs: Long) { dataStore.edit { it[K.LAST_BACKUP_AT] = epochMs } }
+    suspend fun setMonthlyBackupReminder(enabled: Boolean) { dataStore.edit { it[K.MONTHLY_BACKUP_REMINDER] = enabled } }
     suspend fun setResumeBehavior(behavior: ResumeBehavior) { dataStore.edit { it[K.RESUME_BEHAVIOR] = behavior.name } }
     suspend fun setSmartRewindOnResume(enabled: Boolean) { dataStore.edit { it[K.SMART_REWIND] = enabled } }
     suspend fun setPopupWidthDp(widthDp: Int) { dataStore.edit { it[K.POPUP_WIDTH_DP] = widthDp.coerceIn(180, 380) } }
@@ -199,6 +207,10 @@ class UserPreferencesRepository @Inject constructor(
         val MOTION_INTENSITY = stringPreferencesKey("motion_intensity")
         val GYRO_PARALLAX = booleanPreferencesKey("gyro_parallax")
         val THUMB_CACHE_MB = intPreferencesKey("thumb_cache_mb")
+        val ACCENT_PRESET = stringPreferencesKey("accent_preset")
+        val FFT_MODE = stringPreferencesKey("fft_visualizer_mode")
+        val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
+        val MONTHLY_BACKUP_REMINDER = booleanPreferencesKey("monthly_backup_reminder")
         val FOLDER_VIEW = stringPreferencesKey("folder_view_mode")
         val MUSIC_FOLDER_VIEW = stringPreferencesKey("music_folder_view_mode")
         val VIDEO_LAYOUT = stringPreferencesKey("video_layout_mode")
