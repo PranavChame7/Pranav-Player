@@ -32,7 +32,7 @@ class PranavCoreTests {
     private fun video(id: Long, title: String, folder: String = "Movies", w: Int = 1920, h: Int = 1080, hdr: String? = null) = VideoItem(
         id = id,
         mediaKey = "k_$id",
-        uri = Uri.EMPTY,
+        uri = android.net.TestUri.EMPTY_INSTANCE,
         displayName = "$title.mkv",
         cleanTitle = title,
         cinemaTitle = title,
