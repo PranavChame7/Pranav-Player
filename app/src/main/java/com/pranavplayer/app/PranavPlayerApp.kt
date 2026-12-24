@@ -8,6 +8,7 @@ import android.net.Uri
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.annotation.ExperimentalCoilApi
 import coil3.asImage
 import coil3.decode.DataSource
 import coil3.disk.DiskCache
@@ -35,6 +36,7 @@ class PranavPlayerApp : Application(), SingletonImageLoader.Factory {
         com.pranavplayer.app.core.diagnostics.LocalCrashRecorder.install(this)
     }
 
+    @OptIn(ExperimentalCoilApi::class)
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val prefs = getSharedPreferences(COIL_CACHE_PREFS, MODE_PRIVATE)
         val diskCapMb = prefs.getInt(KEY_DISK_CAP_MB, DEFAULT_DISK_CAP_MB)
