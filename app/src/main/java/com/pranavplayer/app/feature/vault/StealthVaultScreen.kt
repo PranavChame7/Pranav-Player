@@ -125,12 +125,12 @@ class StealthVaultViewModel @Inject constructor(
 
     fun unhideItem(item: VaultItemEntity) = viewModelScope.launch {
         val r = vaultManager.unhideAndRestore(item)
-        _messages.emit(if (r.isSuccess) "Restored "${item.originalDisplayName}"" else "Restore failed: ${r.exceptionOrNull()?.message}")
+        _messages.emit(if (r.isSuccess) "Restored \"${item.originalDisplayName}\"" else "Restore failed: ${r.exceptionOrNull()?.message}")
     }
 
     fun unhideFolderGroup(group: String) = viewModelScope.launch {
         val count = vaultManager.unhideFolderGroup(group)
-        _messages.emit("Restored $count item(s) from "$group"")
+        _messages.emit("Restored $count item(s) from \"$group\"")
     }
 
     fun deleteItem(item: VaultItemEntity) = viewModelScope.launch {

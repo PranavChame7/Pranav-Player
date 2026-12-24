@@ -131,7 +131,7 @@ fun OnboardingQuickStartSheet(
                             GestureTipRow("Horizontal Swipe", "Live Thumbnail Scrub Preview + Chapters")
                             GestureTipRow("Hold Video", "2× Temporary Fast-Forward (release to reset)")
                             GestureTipRow("Pop-Up Button", "Floating Resizable Video over any app")
-                            GestureTipRow("Hold "Pranav Player"", "1.5s secret gesture opens Stealth Vault")
+                            GestureTipRow("Hold \"Pranav Player\"", "1.5s secret gesture opens Stealth Vault")
                         }
                     }
                 }

@@ -536,7 +536,7 @@ fun SortAndFilterBottomSheet(
             if (folderScopeName != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Override sort for "$folderScopeName"", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text("Override sort for \"$folderScopeName\"", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text("Off applies sort globally", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = applyToFolderOnly, onCheckedChange = { applyToFolderOnly = it; onSelectSort(currentSort, it) })
@@ -771,7 +771,7 @@ fun DeleteConfirmDialog(count: Int, singleName: String? = null, onConfirm: () ->
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (count == 1) "Delete Item?" else "Delete $count Items?") },
-        text = { Text(if (count == 1 && singleName != null) ""$singleName" will be permanently removed." else "$count items will be permanently removed from storage.") },
+        text = { Text(if (count == 1 && singleName != null) "\"$singleName\" will be permanently removed." else "$count items will be permanently removed from storage.") },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -792,7 +792,7 @@ fun AddToPlaylistDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, label = { Text("New playlist") }, modifier = Modifier.fillMaxWidth())
                 if (newName.isNotBlank()) {
-                    TextButton(onClick = { onCreatePlaylist(newName.trim()); newName = "" }) { Text("Create & Add "${newName.trim()}"") }
+                    TextButton(onClick = { onCreatePlaylist(newName.trim()); newName = "" }) { Text("Create & Add \"${newName.trim()}\"") }
                 }
                 if (playlists.isNotEmpty()) {
                     HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)

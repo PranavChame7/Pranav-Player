@@ -350,7 +350,7 @@ class LibraryViewModel @Inject constructor(
 
     fun hideFolder(folder: FolderItem) = viewModelScope.launch {
         hiddenFolderDao.hide(HiddenFolderEntity(folder.path, folder.name, mediaType = "VIDEO"))
-        _events.emit(LibraryEvent.Snackbar("Hidden "${folder.name}". Manage in Settings."))
+        _events.emit(LibraryEvent.Snackbar("Hidden \"${folder.name}\". Manage in Settings."))
     }
 
     fun hideFolderToVault(folder: FolderItem) {

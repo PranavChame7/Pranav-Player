@@ -318,7 +318,7 @@ class OfflineStudioViewModel @Inject constructor(
         }
         _uiState.value = _uiState.value.copy(
             statusMessage = outcome.fold(
-                onSuccess = { (n, name) -> "Imported $n local item(s) into playlist "$name"." },
+                onSuccess = { (n, name) -> "Imported $n local item(s) into playlist \"$name\"." },
                 onFailure = { "M3U import failed: ${it.message}" },
             )
         )

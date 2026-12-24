@@ -186,7 +186,7 @@ fun HyperOsGuardScreen(onBack: () -> Unit) {
                     stepNumber = 1,
                     icon = Icons.Rounded.BatteryChargingFull,
                     title = "Ignore Battery Optimizations",
-                    description = "Set Battery Saver to "No restrictions" so HyperOS will not freeze Pranav Player while the screen is off.",
+                    description = "Set Battery Saver to \"No restrictions\" so HyperOS will not freeze Pranav Player while the screen is off.",
                     statusText = if (batteryUnrestricted) "ACTIVE" else "ACTION NEEDED",
                     statusPositive = batteryUnrestricted,
                     primaryButtonLabel = if (batteryUnrestricted) "Open Battery Settings" else "Allow Unrestricted Battery",
@@ -211,7 +211,7 @@ fun HyperOsGuardScreen(onBack: () -> Unit) {
                 GuardChecklistCard(
                     stepNumber = 3,
                     icon = Icons.Rounded.PauseCircleOutline,
-                    title = "Disable "Pause app activity if unused"",
+                    title = "Disable \"Pause app activity if unused\"",
                     description = "In App Info, ensure Android does not revoke media permissions or hibernate background playback.",
                     statusText = "RECOMMENDED",
                     statusPositive = false,
@@ -237,7 +237,7 @@ fun HyperOsGuardScreen(onBack: () -> Unit) {
                             MetadataPill("PRO TIP", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                         }
                         Text(
-                            text = "Swipe up to open Recent Apps → Press & hold the Pranav Player preview card → Tap the Lock icon. Even if you tap "Clear All" (X), your music stays alive.",
+                            text = "Swipe up to open Recent Apps → Press & hold the Pranav Player preview card → Tap the Lock icon. Even if you tap \"Clear All\" (X), your music stays alive.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

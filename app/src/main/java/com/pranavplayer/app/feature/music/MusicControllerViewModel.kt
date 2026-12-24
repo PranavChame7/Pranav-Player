@@ -489,7 +489,7 @@ class MusicControllerViewModel @Inject constructor(
         cur.add(insertAt, track)
         queueFlow.value = cur
         ctrl.addMediaItem(insertAt, toMediaItem(track))
-        viewModelScope.launch { _messages.emit("Queued "${track.title}" next") }
+        viewModelScope.launch { _messages.emit("Queued \"${track.title}\" next") }
     }
 
     fun removeQueueItem(index: Int) {
@@ -599,7 +599,7 @@ class MusicControllerViewModel @Inject constructor(
 
     fun hideMusicFolder(folder: MusicFolderItem) = viewModelScope.launch {
         hiddenFolderDao.hide(HiddenFolderEntity(folder.path, folder.name, mediaType = "MUSIC"))
-        _messages.emit("Hidden music folder "${folder.name}"")
+        _messages.emit("Hidden music folder \"${folder.name}\"")
     }
 
     fun hideTrackToVault(track: MusicTrack, onNeedsDeleteIntent: (android.content.IntentSender) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
@@ -611,7 +611,7 @@ class MusicControllerViewModel @Inject constructor(
                 }
                 is ScopedStorageActionResult.Success -> {
                     refresh()
-                    _messages.emit("Moved "${track.title}" to Stealth Vault")
+                    _messages.emit("Moved \"${track.title}\" to Stealth Vault")
                 }
                 is ScopedStorageActionResult.Error -> _messages.emit("Vault copy created (${del.message})")
             }

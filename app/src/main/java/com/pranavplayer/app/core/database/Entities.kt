@@ -104,9 +104,6 @@ data class PlaylistItemEntity(
     val addedAt: Long = System.currentTimeMillis(),
 )
 
-,
-)
-
 @Entity(tableName = "vault_items", indices = [Index(value = ["mediaType"]), Index(value = ["vaultGroup"])])
 data class VaultItemEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
