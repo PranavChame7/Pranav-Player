@@ -1,0 +1,30 @@
+[package]
+name = "video_core"
+version = "2.0.0"
+edition = "2021"
+description = "Zero-Crash Audio DSP, Radix-2 FFT Visualizer, Fuzzy Subtitle Matcher, LRC Lyrics, Local M3U, 64-bit Hasher & Clean Filename Core for Pranav Player v2.0"
+
+[lib]
+name = "video_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21.1"
+chardetng = "0.1.17"
+encoding_rs = "0.8.35"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+regex = "1.11.1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = "symbols"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"

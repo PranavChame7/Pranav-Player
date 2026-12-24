@@ -1,0 +1,8 @@
+# Changelog — Pranav Player v2.0.0
+
+## v2.0.0 (versionCode 20)
+- **100% Offline Purge:** Removed `StreamsFeature.kt`, `NetworkRemoteRepository.kt`, `RecentStreamEntity`/`StreamDao` (via non-destructive Room `MIGRATION_5_6`), OkHttp, and all Media3 streaming/network modules. Hard-locked `AndroidManifest.xml` with `tools:node="remove"` for `INTERNET`, `ACCESS_NETWORK_STATE`, and `ACCESS_WIFI_STATE`.
+- **Zero-Crash Rust Native Core (`video_core` 2.0.0):** Enforced Clippy bans on `unwrap_used`, `expect_used`, `panic`, and `indexing_slicing`; wrapped all JNI entrypoints in `catch_unwind`; added 32-band Radix-2 FFT (`fft.rs`) and deterministic fuzzy local subtitle matching (`subtitle.rs`); expanded EQ presets (`Pop`, `Rock`, `Classical`).
+- **Watch Log Tab & Offline Media Studio:** Replaced the Video Streams tab with the clean titles-only **Watch Log** tab, and launched **Offline Media Studio** (`media3-transformer` Video-to-Audio M4A Extractor, Quick Video Clip Trimmer, Rust 64-bit Duplicate Media Finder, and local `.m3u` Import/Export).
+- **Backup, Widgets, Splash & Android 16 Integration:** Added `PranavBackupManager` (1-Tap Quick Backup to `Documents/PranavPlayer/` + SAF Export/Restore), Jetpack Glance 4×1 Compact & 4×2 Deck widgets, `PranavQuickSettingsTile`, `shortcuts.xml`, `ic_launcher_monochrome.xml`, SplashScreen theme, `baseline-prof.txt`, `GestureGuideScreen`, and local crash diagnostics.
+- **Bug Fixes & CI/CD Hardening:** Fixed unescaped quote syntax bugs in `SettingsScreen.kt` and `UserPreferences.kt`; upgraded `.github/workflows/build.yml` with `cargo clippy -D warnings`, `aapt2` Zero-Internet proof, strict 16 KB `LOAD` + `GNU_RELRO` + `zipalign -P 16` verification, `apksigner` checks, `SHA256SUMS.txt`, and automated GitHub Releases.

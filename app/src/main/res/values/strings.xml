@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pranav Player</string>
+    <string name="qs_tile_label">Pranav Music</string>
+    <string name="widget_compact_label">Pranav Player Compact (4×1)</string>
+    <string name="widget_deck_label">Pranav Player Deck (4×2)</string>
+    <string name="shortcut_resume_video">Resume Last Video</string>
+    <string name="shortcut_toggle_music">Play / Pause Music</string>
+    <string name="shortcut_watch_log">Watch Log</string>
+    <string name="shortcut_studio">Offline Studio</string>
+</resources>

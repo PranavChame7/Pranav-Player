@@ -1,0 +1,316 @@
+package com.pranavplayer.app.feature.player
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.pranavplayer.app.core.database.BookmarkDao
+import com.pranavplayer.app.core.database.BookmarkEntity
+import com.pranavplayer.app.core.database.PlaybackStateDao
+import com.pranavplayer.app.core.database.VideoPlaybackStateEntity
+import com.pranavplayer.app.core.database.WatchLogDao
+import com.pranavplayer.app.core.database.WatchLogEntity
+import com.pranavplayer.app.core.datastore.AspectRatioMode
+import com.pranavplayer.app.core.datastore.DecoderMode
+import com.pranavplayer.app.core.datastore.SubtitleAppearance
+import com.pranavplayer.app.core.datastore.UserPreferences
+import com.pranavplayer.app.core.datastore.UserPreferencesRepository
+import com.pranavplayer.app.core.media.BluetoothAudioMonitor
+import com.pranavplayer.app.core.media.ChapterMarker
+import com.pranavplayer.app.core.media.MediaInfoExtractor
+import com.pranavplayer.app.core.media.SharedVideoSessionManager
+import com.pranavplayer.app.core.media.ThumbnailManager
+import com.pranavplayer.core.nativebridge.DownmixMode
+import com.pranavplayer.core.nativebridge.EqPreset
+import com.pranavplayer.core.nativebridge.RustMediaUtils
+import com.pranavplayer.core.nativebridge.SubtitleCue
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.io.File
+import javax.inject.Inject
+
+@Immutable
+data class ColorFilterState(
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val warmTint: Float = 0f,
+) {
+    val isActive: Boolean get() = brightness != 0f || contrast != 0f || saturation != 0f || warmTint > 0.01f
+}
+
+@Immutable
+data class ExternalSubtitleTrack(
+    val name: String,
+    val uriString: String? = null,
+    val format: String,
+    val encoding: String,
+    val rawBytes: ByteArray,
+    val cues: List<SubtitleCue>,
+)
+
+@HiltViewModel
+class VideoPlayerViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val playbackStateDao: PlaybackStateDao,
+    private val watchLogDao: WatchLogDao,
+    private val bookmarkDao: BookmarkDao,
+    private val prefsRepo: UserPreferencesRepository,
+    private val mediaInfoExtractor: MediaInfoExtractor,
+    private val bluetoothAudioMonitor: BluetoothAudioMonitor,
+    val sessionManager: SharedVideoSessionManager,
+    private val thumbnailManager: ThumbnailManager,
+) : ViewModel() {
+
+    val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
+
+    val isBluetoothConnected: StateFlow<Boolean> = bluetoothAudioMonitor.observeBluetoothAudioConnected()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, bluetoothAudioMonitor.isBluetoothOutputConnected())
+
+    private val _chapters = MutableStateFlow<List<ChapterMarker>>(emptyList())
+    val chapters: StateFlow<List<ChapterMarker>> = _chapters.asStateFlow()
+
+    private val _primaryExternalSub = MutableStateFlow<ExternalSubtitleTrack?>(null)
+    val primaryExternalSub: StateFlow<ExternalSubtitleTrack?> = _primaryExternalSub.asStateFlow()
+
+    private val _secondaryExternalSub = MutableStateFlow<ExternalSubtitleTrack?>(null)
+    val secondaryExternalSub: StateFlow<ExternalSubtitleTrack?> = _secondaryExternalSub.asStateFlow()
+
+    private val _scrubPreviewBitmap = MutableStateFlow<Bitmap?>(null)
+    val scrubPreviewBitmap: StateFlow<Bitmap?> = _scrubPreviewBitmap.asStateFlow()
+
+    private var scrubJob: Job? = null
+    private var lastRequestedScrubBucket: Long = -1L
+
+    suspend fun loadSavedState(mediaKey: String): VideoPlaybackStateEntity? =
+        if (mediaKey.isBlank()) null else playbackStateDao.getByKey(mediaKey)
+
+    fun observeBookmarks(mediaKey: String): Flow<List<BookmarkEntity>> =
+        bookmarkDao.observeForVideo(mediaKey)
+
+    fun addBookmark(mediaKey: String, positionMs: Long, label: String) = viewModelScope.launch {
+        bookmarkDao.insert(BookmarkEntity(mediaKey = mediaKey, positionMs = positionMs, label = label))
+    }
+
+    fun deleteBookmark(id: Long) = viewModelScope.launch { bookmarkDao.deleteById(id) }
+
+    /**
+     * Throttled async seekbar frame preview extractor (cancels previous request on fast scrub
+     * so Adreno 619 / Snapdragon 6s Gen 3 never lags playback or spikes CPU).
+     */
+    fun requestSeekPreview(uri: Uri, targetMs: Long) {
+        val bucket = targetMs / 1_000L
+        if (bucket == lastRequestedScrubBucket && _scrubPreviewBitmap.value != null) return
+        lastRequestedScrubBucket = bucket
+        scrubJob?.cancel()
+        scrubJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(85L)
+            val bmp = thumbnailManager.extractSeekPreviewFrame(uri, targetMs)
+            if (bmp != null) _scrubPreviewBitmap.value = bmp
+        }
+    }
+
+    fun clearSeekPreview() {
+        scrubJob?.cancel()
+        lastRequestedScrubBucket = -1L
+        _scrubPreviewBitmap.value = null
+    }
+
+    fun clearScrubPreviewCache() {
+        clearSeekPreview()
+        thumbnailManager.clearScrubPreviewCache()
+    }
+
+    suspend fun saveFrameAsVideoThumbnail(mediaKey: String, bitmap: Bitmap): Boolean {
+        if (mediaKey.isBlank()) return false
+        return thumbnailManager.saveCustomThumbnailBitmap(mediaKey, "VIDEO", bitmap).isSuccess
+    }
+
+    fun loadChaptersAndSubtitles(uri: Uri, absolutePath: String?, savedExternalSubUri: String?, savedSubDelayMs: Long) {
+        viewModelScope.launch {
+            _chapters.value = mediaInfoExtractor.extractChapters(uri)
+        }
+        if (!savedExternalSubUri.isNullOrBlank()) {
+            loadExternalSubtitleFromUri(Uri.parse(savedExternalSubUri), isSecondary = false, delayMs = savedSubDelayMs)
+            return
+        }
+        if (!absolutePath.isNullOrBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val videoFile = File(absolutePath)
+                val stem = videoFile.nameWithoutExtension
+                val parent = videoFile.parentFile ?: return@launch
+                val matched = listOf("srt", "ass", "ssa", "vtt").firstNotNullOfOrNull { ext ->
+                    File(parent, "$stem.$ext").takeIf { it.exists() && it.canRead() }
+                }
+                if (matched != null) {
+                    val bytes = runCatching { matched.readBytes() }.getOrNull() ?: return@launch
+                    val parsed = runCatching { RustMediaUtils.parseSubtitle(bytes, matched.extension, savedSubDelayMs) }.getOrNull() ?: return@launch
+                    val track = ExternalSubtitleTrack(matched.name, Uri.fromFile(matched).toString(), parsed.format, parsed.detectedEncoding, bytes, parsed.cues)
+                    _primaryExternalSub.value = track
+                    sessionManager.updateExternalSubCues(parsed.cues)
+                }
+            }
+        }
+    }
+
+    fun loadExternalSubtitleFromUri(uri: Uri, isSecondary: Boolean, delayMs: Long = 0L, srcFps: Double = 0.0, dstFps: Double = 0.0) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@launch
+            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Subtitle"
+            val ext = name.substringAfterLast('.', "")
+            val parsed = RustMediaUtils.parseSubtitle(bytes, ext, delayMs, srcFps, dstFps)
+            val track = ExternalSubtitleTrack(name, uri.toString(), parsed.format, parsed.detectedEncoding, bytes, parsed.cues)
+            if (isSecondary) {
+                _secondaryExternalSub.value = track
+            } else {
+                _primaryExternalSub.value = track
+                sessionManager.updateExternalSubCues(parsed.cues)
+            }
+        }
+    }
+
+    fun reapplySubtitleTiming(delayMs: Long, srcFps: Double, dstFps: Double) {
+        viewModelScope.launch(Dispatchers.Default) {
+            _primaryExternalSub.value?.let { cur ->
+                val p = RustMediaUtils.parseSubtitle(cur.rawBytes, cur.format, delayMs, srcFps, dstFps)
+                _primaryExternalSub.value = cur.copy(cues = p.cues)
+                sessionManager.updateExternalSubCues(p.cues)
+            }
+            _secondaryExternalSub.value?.let { cur ->
+                val p = RustMediaUtils.parseSubtitle(cur.rawBytes, cur.format, delayMs, srcFps, dstFps)
+                _secondaryExternalSub.value = cur.copy(cues = p.cues)
+            }
+        }
+    }
+
+    fun clearExternalSubtitle(isSecondary: Boolean) {
+        if (isSecondary) _secondaryExternalSub.value = null
+        else {
+            _primaryExternalSub.value = null
+            sessionManager.updateExternalSubCues(emptyList())
+        }
+    }
+
+    fun persistProgressAndWatchLog(
+        mediaKey: String,
+        uri: String,
+        rawTitle: String,
+        isVaultItem: Boolean,
+        positionMs: Long,
+        durationMs: Long,
+        audioDelayMs: Long,
+        subtitleDelayMs: Long,
+        aspectMode: AspectRatioMode,
+        decoderMode: DecoderMode,
+        audioTrackLang: String? = null,
+        subtitleTrackLang: String? = null,
+        playbackSpeed: Float = 1.0f,
+        zoomScale: Float = 1.0f,
+    ) {
+        if (mediaKey.isBlank() || isVaultItem) return
+        val safeDur = durationMs.coerceAtLeast(0L)
+        val safePos = positionMs.coerceAtLeast(0L)
+        val pct = if (safeDur > 0L) ((safePos * 100L) / safeDur).toInt().coerceIn(0, 100) else 0
+        val isWatched = safeDur > 0L && pct >= 95
+        val now = System.currentTimeMillis()
+        val extSubUri = _primaryExternalSub.value?.uriString
+
+        viewModelScope.launch(Dispatchers.IO) {
+            val parsed = runCatching { RustMediaUtils.parseFilename(rawTitle) }.getOrNull()
+            val cleanTitle = parsed?.cleanTitle?.takeIf { it.isNotBlank() } ?: rawTitle.substringBeforeLast('.')
+            val displayTitle = parsed?.displayTitle?.takeIf { it.isNotBlank() } ?: cleanTitle
+
+            val updated = playbackStateDao.updateProgress(mediaKey, if (isWatched) 0L else safePos, safeDur, now, isWatched)
+            if (updated == 0) {
+                playbackStateDao.upsert(
+                    VideoPlaybackStateEntity(
+                        mediaKey = mediaKey,
+                        uri = uri,
+                        displayName = rawTitle,
+                        cleanTitle = cleanTitle,
+                        showName = parsed?.showName,
+                        season = parsed?.season,
+                        episode = parsed?.episode,
+                        year = parsed?.year,
+                        folderPath = if (uri.startsWith("http") || uri.startsWith("rtsp") || uri.startsWith("rtmp")) "Stream" else "Video",
+                        durationMs = safeDur,
+                        positionMs = if (isWatched) 0L else safePos,
+                        lastPlayedAt = now,
+                        isWatched = isWatched,
+                        audioDelayMs = audioDelayMs,
+                        subtitleDelayMs = subtitleDelayMs,
+                        aspectRatioMode = aspectMode.name,
+                        decoderMode = decoderMode.name,
+                        audioTrackLang = audioTrackLang,
+                        subtitleTrackLang = subtitleTrackLang,
+                        externalSubtitleUri = extSubUri,
+                        playbackSpeed = playbackSpeed,
+                        zoomScale = zoomScale,
+                    )
+                )
+            } else {
+                playbackStateDao.updatePerVideoSettings(
+                    mediaKey = mediaKey,
+                    audioDelayMs = audioDelayMs,
+                    subtitleDelayMs = subtitleDelayMs,
+                    aspectMode = aspectMode.name,
+                    decoderMode = decoderMode.name,
+                    audioTrackLang = audioTrackLang,
+                    subtitleTrackLang = subtitleTrackLang,
+                    externalSubUri = extSubUri,
+                    playbackSpeed = playbackSpeed,
+                    zoomScale = zoomScale,
+                )
+            }
+
+            if (safePos >= 10_000L || isWatched) {
+                watchLogDao.upsert(
+                    WatchLogEntity(
+                        mediaKey = mediaKey,
+                        uri = uri,
+                        cleanTitle = cleanTitle,
+                        displayTitle = displayTitle,
+                        showName = parsed?.showName,
+                        season = parsed?.season,
+                        episode = parsed?.episode,
+                        year = parsed?.year,
+                        isSeries = parsed?.showName != null || parsed?.season != null || parsed?.episode != null,
+                        durationMs = safeDur,
+                        positionMs = safePos,
+                        completionPercent = if (isWatched) 100 else pct,
+                        isCompleted = isWatched,
+                        watchedAt = now,
+                    )
+                )
+            }
+        }
+    }
+
+    fun saveDspSettings(preset: EqPreset, bands: List<Float>, bassDb: Float, night: Boolean, downmix: DownmixMode) {
+        viewModelScope.launch { prefsRepo.setDsp(preset, bands, bassDb, night, downmix) }
+    }
+
+    fun saveSubtitleAppearance(style: SubtitleAppearance) {
+        viewModelScope.launch { prefsRepo.setSubtitleAppearance(style) }
+    }
+
+    fun saveBluetoothDelay(delayMs: Long) {
+        viewModelScope.launch { prefsRepo.setBluetoothDelayMs(delayMs) }
+    }
+}

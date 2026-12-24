@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="external_storage" path="." />
+    <files-path name="stealth_vault" path="stealth_vault/" />
+    <cache-path name="shared_cache" path="." />
+</paths>

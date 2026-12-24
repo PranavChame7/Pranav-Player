@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="resume_last_video"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_resume_video">
+        <intent
+            android:action="com.pranavplayer.action.SHORTCUT_RESUME_VIDEO"
+            android:targetPackage="com.pranavplayer.app"
+            android:targetClass="com.pranavplayer.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="toggle_music"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_toggle_music">
+        <intent
+            android:action="com.pranavplayer.action.SHORTCUT_TOGGLE_MUSIC"
+            android:targetPackage="com.pranavplayer.app"
+            android:targetClass="com.pranavplayer.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="watch_log"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_watch_log">
+        <intent
+            android:action="com.pranavplayer.action.SHORTCUT_WATCH_LOG"
+            android:targetPackage="com.pranavplayer.app"
+            android:targetClass="com.pranavplayer.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="offline_studio"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher_foreground"
+        android:shortcutShortLabel="@string/shortcut_studio">
+        <intent
+            android:action="com.pranavplayer.action.SHORTCUT_STUDIO"
+            android:targetPackage="com.pranavplayer.app"
+            android:targetClass="com.pranavplayer.app.MainActivity" />
+    </shortcut>
+</shortcuts>

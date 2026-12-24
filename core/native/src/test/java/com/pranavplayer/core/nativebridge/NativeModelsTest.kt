@@ -1,0 +1,44 @@
+package com.pranavplayer.core.nativebridge
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NativeModelsTest {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun dspSettingsClampsBoostEqAndVocalReduction() {
+        val settings = DspSettings(
+            boostPercent = 320,
+            eqBandsDb = listOf(18f, -20f, 3f),
+            bassBoostDb = 20f,
+            nightMode = true,
+            downmixMode = DownmixMode.STEREO,
+            vocalReductionPercent = 140,
+        )
+        assertEquals(2.0f, settings.clampedBoostGain(), 0.0001f)
+        assertEquals(1.0f, settings.clampedVocalReduction(), 0.0001f)
+        assertEquals(12f, settings.clampedBassBoostDb(), 0.0001f)
+        assertEquals(10, settings.clampedEqArray().size)
+        assertFalse(settings.isFlatBypass)
+        assertTrue(DspSettings().isFlatBypass)
+        assertEquals(8, EqPreset.entries.size)
+    }
+
+    @Test
+    fun deserializesSelfTestV2AndSubtitleMatchSchema() {
+        val report = json.decodeFromString<SelfTestReport>(
+            """{"core_version":"2.0.0","dsp_ok":true,"vocal_reduction_ok":true,"fft_ok":true,"subtitle_ok":true,"sub_matcher_ok":true,"lyrics_ok":true,"playlist_ok":true,"hasher_ok":true,"filename_ok":true,"all_passed":true,"summary":"OK"}"""
+        )
+        assertEquals("2.0.0", report.coreVersion)
+        assertTrue(report.allPassed && report.fftOk && report.subMatcherOk)
+        val match = json.decodeFromString<SubtitleMatch>(
+            """{"path":"/Movies/Subs/Dune.en.srt","score":102,"reason":"stem+lang · Subs subfolder"}"""
+        )
+        assertEquals(102, match.score)
+    }
+}

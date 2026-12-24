@@ -1,0 +1,226 @@
+name: Build & Release Pranav Player v2.0.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish signed GitHub Release"
+        required: true
+        default: false
+        type: boolean
+      release_tag:
+        description: "GitHub Release tag"
+        required: true
+        default: "v2.0.0"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Rust Core + Pranav Player v2.0.0 APK
+    runs-on: ubuntu-latest
+
+    env:
+      NDK_VERSION: "27.2.12479018"
+      GRADLE_VERSION: "8.11.1"
+      APP_VERSION: "2.0.0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK ${{ env.NDK_VERSION }} & Build-Tools 36.0.0
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          { yes || true; } | sdkmanager --install "ndk;${NDK_VERSION}" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=${SDK_ROOT}/build-tools/36.0.0" >> "$GITHUB_ENV"
+
+      - name: Set up Rust toolchain with clippy & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust/video_core -> target"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Gate 1 — Rust Clippy (-D warnings) & Unit Tests
+        working-directory: rust/video_core
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test --verbose
+
+      - name: Gate 2 — Compile Rust native libraries (.so) with 16 KB ELF alignment
+        working-directory: rust/video_core
+        run: |
+          cargo ndk             -t arm64-v8a             -t armeabi-v7a             -t x86_64             -o ../../core/native/src/main/jniLibs             build --release
+
+      - name: Set up Gradle ${{ env.GRADLE_VERSION }}
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Gate 3 — Kotlin & Native Bridge JVM Unit Tests
+        run: gradle testDebugUnitTest -PskipRustBuild=true --no-daemon
+
+      - name: Gate 4a — Decode Release Keystore (Strict Guard for Releases)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          IS_RELEASE="false"
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
+            IS_RELEASE="true"
+          elif [[ "${{ github.event.inputs.publish_release }}" == "true" ]]; then
+            IS_RELEASE="true"
+          fi
+          echo "is_release=${IS_RELEASE}" >> "$GITHUB_OUTPUT"
+
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.keystore"
+            echo "KEYSTORE_FILE=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+            echo "signed_release=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ "$IS_RELEASE" == "true" ]]; then
+              echo "ERROR: Release build requested without signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
+              exit 1
+            fi
+            echo "signed_release=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets absent on non-release dispatch; falling back to debug signing."
+          fi
+
+      - name: Gate 4b — Build R8-Minified arm64-v8a + Universal APKs
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle :app:assembleRelease -PenableAbiSplits=true -PskipRustBuild=true --no-daemon
+          mkdir -p dist-apks
+          ARM64_SRC=$(find app/build/outputs/apk/release -type f -name "*arm64-v8a*.apk" | head -n 1)
+          UNIV_SRC=$(find app/build/outputs/apk/release -type f -name "*universal*.apk" | head -n 1)
+          cp -v "$ARM64_SRC" "dist-apks/pranav-player-v${APP_VERSION}-arm64-v8a.apk"
+          cp -v "$UNIV_SRC" "dist-apks/pranav-player-v${APP_VERSION}-universal.apk"
+          ls -lh dist-apks/
+
+      - name: Gate 4c — Verify APK Signatures (apksigner)
+        run: |
+          for apk in dist-apks/*.apk; do
+            echo "Verifying signature for $apk"
+            "${BUILD_TOOLS}/apksigner" verify --verbose "$apk"
+          done
+
+      - name: HARD GATE 1 — Zero-Internet Permission Proof (aapt2)
+        run: |
+          for apk in dist-apks/*.apk; do
+            echo "Checking permissions in $apk"
+            PERMS=$("${BUILD_TOOLS}/aapt2" dump permissions "$apk")
+            echo "$PERMS"
+            if echo "$PERMS" | grep -qE "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE)"; then
+              echo "FATAL: Forbidden network permission detected in $apk!"
+              exit 1
+            fi
+          done
+
+      - name: HARD GATE 2 — Strict 16 KB ELF (LOAD + GNU_RELRO) & Zip Alignment Proof
+        run: |
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          python3 - <<'PY'
+          import glob, subprocess, sys, os
+
+          readelf = os.environ["ANDROID_NDK_HOME"] + "/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          so_files = sorted(glob.glob("core/native/src/main/jniLibs/arm64-v8a/*.so") + glob.glob("core/native/src/main/jniLibs/x86_64/*.so"))
+          if not so_files:
+              print("ERROR: No 64-bit .so files found!")
+              sys.exit(1)
+
+          for so in so_files:
+              out = subprocess.check_output([readelf, "-Wl", so], text=True)
+              loads = []
+              relro = None
+              for line in out.splitlines():
+                  parts = line.split()
+                  if not parts:
+                      continue
+                  if parts[0] == "LOAD":
+                      vaddr = int(parts[2], 16)
+                      memsz = int(parts[5], 16)
+                      align = int(parts[-1], 16)
+                      flags = parts[6]
+                      loads.append((vaddr, vaddr + memsz, flags, align))
+                      if align < 0x4000:
+                          print(f"ERROR: {so} LOAD segment has align {hex(align)} < 0x4000")
+                          sys.exit(1)
+                  elif parts[0] == "GNU_RELRO":
+                      vaddr = int(parts[2], 16)
+                      memsz = int(parts[5], 16)
+                      relro = (vaddr, vaddr + memsz)
+              if relro is not None:
+                  r_start, r_end = relro
+                  for l_start, l_end, flags, _ in loads:
+                      if "W" in flags and l_start <= r_start and r_end <= l_end:
+                          if r_end < l_end and (r_end % 0x4000) != 0:
+                              print(f"ERROR: {so} GNU_RELRO end {hex(r_end)} not 16KB-aligned inside writable LOAD")
+                              sys.exit(1)
+              print(f"OK 16KB ELF verified: {so}")
+          PY
+
+          for apk in dist-apks/*.apk; do
+            echo "Verifying 16KB zipalign for $apk"
+            "${BUILD_TOOLS}/zipalign" -c -P 16 -v 4 "$apk"
+          done
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist-apks
+        run: |
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload APK & Checksum Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pranav-player-v2.0.0-apks
+          path: dist-apks/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: steps.signing.outputs.is_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-apks/* --clobber
+          else
+            gh release create "$TAG" dist-apks/*               --title "Pranav Player ${TAG}"               --notes-file CHANGELOG.md
+          fi
+
+      - name: Always Clean Up Temporary Keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.keystore"

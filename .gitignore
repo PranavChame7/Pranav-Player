@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+.idea/
+local.properties
+keystore.properties
+captures/
+.externalNativeBuild/
+.cxx/
+build/
+app/build/
+core/native/build/
+core/native/src/main/jniLibs/
+rust/video_core/target/
+*.keystore
+*.jks
+*.apk
+.DS_Store
