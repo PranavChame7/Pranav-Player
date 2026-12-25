@@ -14,6 +14,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +52,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberUpdatedStateCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +79,7 @@ import com.pranavplayer.app.core.datastore.VaultSecretGesture
 import com.pranavplayer.app.core.media.ChapterMarker
 import com.pranavplayer.app.core.ui.motion.PranavHaptics
 import com.pranavplayer.app.core.ui.motion.PranavMotion
+import com.pranavplayer.app.core.ui.shaders.shockwaveRippleShader
 import com.pranavplayer.app.core.ui.motion.rememberWavePhase
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
@@ -113,6 +117,7 @@ fun PranavGlowButton(
         modifier = modifier
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(shape)
+            .shockwaveRippleShader({ tapOrigin }, { rippleProgress.value }, accentColor)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -228,6 +233,7 @@ fun MorphingPlayPauseButton(
             .size(buttonSize)
             .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
             .clip(RoundedCornerShape(percent = cornerPercent))
+            .shockwaveRippleShader({ tapCenter }, { pulseProgress.value }, LocalPranavColors.current.accentCyan)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = { pos ->
@@ -536,6 +542,13 @@ fun GlowingVideoSeekbar(
     var isDragging by remember { mutableStateOf(false) }
     var dragTargetMs by remember { mutableLongStateOf(0L) }
     var lastChapterIdx by remember { mutableIntStateOf(-1) }
+
+    val latestDuration by rememberUpdatedState(durationMs)
+    val latestChapters by rememberUpdatedState(chapters)
+    val latestOnStart by rememberUpdatedState(onScrubStart)
+    val latestOnMove by rememberUpdatedState(onScrubMove)
+    val latestOnEnd by rememberUpdatedState(onScrubEnd)
+
     val hasValidDuration = durationMs > 0L
     val safeDur = durationMs.coerceAtLeast(1L)
     val displayedMs = if (isDragging) dragTargetMs else positionMs
@@ -546,8 +559,9 @@ fun GlowingVideoSeekbar(
     val accent = MaterialTheme.colorScheme.primary
 
     fun checkChapterHaptic(ms: Long) {
-        if (chapters.isEmpty()) return
-        val idx = chapters.indexOfLast { it.startMs <= ms }
+        val chs = latestChapters
+        if (chs.isEmpty()) return
+        val idx = chs.indexOfLast { it.startMs <= ms }
         if (idx != lastChapterIdx && lastChapterIdx != -1) {
             PranavHaptics.tick(view)
         }
@@ -558,53 +572,45 @@ fun GlowingVideoSeekbar(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .pointerInput(durationMs, chapters) {
-                detectTapGestures { offset ->
-                    val target = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
-                        fraction = offset.x / size.width.coerceAtLeast(1),
-                        safeDurationMs = durationMs,
-                    ) ?: return@detectTapGestures
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val dur = latestDuration
+                    val initialTarget = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
+                        fraction = down.position.x / size.width.coerceAtLeast(1),
+                        safeDurationMs = dur,
+                    ) ?: return@awaitEachGesture
+                    down.consume()
+
+                    isDragging = true
+                    dragTargetMs = initialTarget
+                    lastChapterIdx = latestChapters.indexOfLast { it.startMs <= initialTarget }
                     PranavHaptics.lightTap(view)
-                    onScrubEnd(target)
-                }
-            }
-            .pointerInput(durationMs, chapters) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        val target = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
-                            fraction = offset.x / size.width.coerceAtLeast(1),
-                            safeDurationMs = durationMs,
-                        ) ?: return@detectHorizontalDragGestures
-                        isDragging = true
-                        dragTargetMs = target
-                        lastChapterIdx = chapters.indexOfLast { it.startMs <= target }
-                        onScrubStart(target)
-                    },
-                    onDragEnd = {
-                        if (isDragging) {
-                            val finalTarget = dragTargetMs
-                            isDragging = false
-                            onScrubEnd(finalTarget)
+                    latestOnStart(initialTarget)
+
+                    var currentTarget = initialTarget
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                        if (change == null || !change.pressed) {
+                            break
                         }
-                    },
-                    onDragCancel = {
-                        if (isDragging) {
-                            isDragging = false
-                            onScrubEnd(positionMs.coerceAtLeast(0L))
-                        }
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        if (!isDragging) return@detectHorizontalDragGestures
                         change.consume()
-                        val target = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
+                        val movedTarget = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
                             fraction = change.position.x / size.width.coerceAtLeast(1),
-                            safeDurationMs = durationMs,
-                        ) ?: return@detectHorizontalDragGestures
-                        dragTargetMs = target
-                        checkChapterHaptic(target)
-                        onScrubMove(target)
-                    },
-                )
+                            safeDurationMs = latestDuration,
+                        )
+                        if (movedTarget != null) {
+                            currentTarget = movedTarget
+                            dragTargetMs = movedTarget
+                            checkChapterHaptic(movedTarget)
+                            latestOnMove(movedTarget)
+                        }
+                    }
+
+                    isDragging = false
+                    latestOnEnd(currentTarget)
+                }
             },
     ) {
         val w = size.width
@@ -621,7 +627,7 @@ fun GlowingVideoSeekbar(
         )
         if (activeX > 1f) {
             drawRoundRect(
-                color = accent,
+                brush = LocalPranavColors.current.accentGradient,
                 topLeft = Offset(0f, cy - strokePx / 2f),
                 size = Size(activeX, strokePx),
                 cornerRadius = CornerRadius(strokePx, strokePx),

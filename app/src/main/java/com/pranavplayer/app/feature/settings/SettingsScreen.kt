@@ -90,7 +90,16 @@ import com.pranavplayer.app.core.datastore.AccentPreset
 import com.pranavplayer.app.core.datastore.DecoderMode
 import com.pranavplayer.app.core.datastore.FftVisualizerMode
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import com.pranavplayer.app.core.datastore.LaunchOrientationMode
+import com.pranavplayer.app.core.datastore.VisualEffectsMode
+import com.pranavplayer.app.core.ui.motion.pressTilt3D
+import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
+import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 import com.pranavplayer.app.core.datastore.ResumeBehavior
 import com.pranavplayer.app.core.datastore.ThemeMode
 import com.pranavplayer.app.core.datastore.UserPreferences
@@ -163,6 +172,8 @@ class SettingsViewModel @Inject constructor(
         )
     }
     fun setAccentPreset(p: AccentPreset) = viewModelScope.launch { prefsRepo.setAccentPreset(p) }
+    fun setVisualEffectsMode(m: VisualEffectsMode) = viewModelScope.launch { prefsRepo.setVisualEffectsMode(m) }
+    fun setGyroParallax(v: Boolean) = viewModelScope.launch { prefsRepo.setGyroParallaxEnabled(v) }
     fun setFftVisualizerMode(m: FftVisualizerMode) = viewModelScope.launch { prefsRepo.setFftVisualizerMode(m) }
     fun setMonthlyBackupReminder(v: Boolean) = viewModelScope.launch { prefsRepo.setMonthlyBackupReminder(v) }
 
@@ -254,9 +265,26 @@ fun SettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 1. Appearance & Display
+            // 1. V5 Appearance, 3D & Shaders Studio
             item(key = "appearance") {
-                SettingsCard("Appearance & Display (Redmi 15 5G)") {
+                val previewTime by rememberShaderTimeSeconds(active = true, speed = 0.9f)
+                SettingsCard("V5 Theme, 3D Effects & Shaders") {
+                    // Live interactive 3D glass preview banner
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(74.dp)
+                            .pressTilt3D(maxTiltDeg = 7f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .prismaticBorderShader(16.dp, 1.5.dp, { previewTime })
+                            .background(LocalPranavColors.current.accentGradient),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            Text("Pranav Player V5", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("${prefs.accentPreset.label} · ${prefs.visualEffectsMode.label} (Touch to test 3D tilt)", style = TabularLabelSmall, color = Color.White.copy(alpha = 0.9f))
+                        }
+                    }
                     Text("Theme Palette", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         ThemeMode.entries.forEachIndexed { idx, mode ->
@@ -275,6 +303,21 @@ fun SettingsScreen(
                     }
                     ToggleRow("Clean Title Mode", "Strip 1080p/x265/ESub tags via Rust parser across Library & Player", prefs.cleanTitleMode, viewModel::setCleanTitleMode)
                     ToggleRow("Fill Around Display Cutout", "Extend landscape video into punch-hole camera cutout", prefs.fillAroundCutout, viewModel::setFillCutout)
+                    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+                    Text("3D Effects & AGSL Shaders", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(prefs.visualEffectsMode.subtitle, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        VisualEffectsMode.entries.forEach { m ->
+                            FilterChip(selected = prefs.visualEffectsMode == m, onClick = { viewModel.setVisualEffectsMode(m) }, label = { Text(m.label) })
+                        }
+                    }
+                    ToggleRow("Gyroscope 3D Depth Parallax", "Subtle hand-tilt depth on Now Playing album art", prefs.gyroParallaxEnabled, viewModel::setGyroParallax)
+                    Text("Music FFT Audio Visualizer", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FftVisualizerMode.entries.forEach { fm ->
+                            FilterChip(selected = prefs.fftVisualizerMode == fm, onClick = { viewModel.setFftVisualizerMode(fm) }, label = { Text(fm.label) })
+                        }
+                    }
                 }
             }
 

@@ -299,7 +299,7 @@ fun VideoThumbnailBox(
         // Overlay 2: Slim 3dp VLC-orange progress bar only if partially watched
         if (video.progressFraction > 0.01f && !video.isWatched) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter).background(colors.progressTrack)) {
-                Box(Modifier.fillMaxWidth(video.progressFraction).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                Box(Modifier.fillMaxWidth(video.progressFraction).fillMaxHeight().background(colors.accentGradient))
             }
         }
     }

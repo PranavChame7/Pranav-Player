@@ -62,12 +62,15 @@ class RustAudioProcessor(
         }
 
         dspHandle?.close()
-        val handle = RustDspHandle(
-            sampleRate = inputAudioFormat.sampleRate,
-            inputChannels = inputAudioFormat.channelCount,
-        )
-        handle.configure(settings, effectiveDownmix)
-        handle.setFftEnabled(fftRequested.get())
+        val handle = runCatching {
+            RustDspHandle(
+                sampleRate = inputAudioFormat.sampleRate,
+                inputChannels = inputAudioFormat.channelCount,
+            ).also {
+                it.configure(settings, effectiveDownmix)
+                it.setFftEnabled(fftRequested.get())
+            }
+        }.getOrNull()
         dspHandle = handle
         configuredDownmix = effectiveDownmix
         pendingUpdate.set(null)

@@ -8,8 +8,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * True bidirectional (-5000ms to +5000ms) audio presentation timestamp offset wrapper around Media3's AudioSink.
- * Shifts both incoming buffer presentation timestamps and the reported MediaClock position cleanly
- * so positive delays retard audio and negative offsets advance audio relative to video frames.
+ * When delay == 0ms, acts as a 100% pure identity passthrough without touching or clamping Media3 timestamps.
  */
 @UnstableApi
 class BidirectionalAudioDelaySink(
@@ -30,13 +29,18 @@ class BidirectionalAudioDelaySink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
-        val shiftedPts = (presentationTimeUs + delayUs.get()).coerceAtLeast(0L)
+        val d = delayUs.get()
+        if (d == 0L) {
+            return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        }
+        val shiftedPts = (presentationTimeUs + d).coerceAtLeast(0L)
         return super.handleBuffer(buffer, shiftedPts, encodedAccessUnitCount)
     }
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
         val pos = super.getCurrentPositionUs(sourceEnded)
-        if (pos == AudioSink.CURRENT_POSITION_NOT_SET) return pos
-        return (pos - delayUs.get()).coerceAtLeast(0L)
+        val d = delayUs.get()
+        if (d == 0L || pos == AudioSink.CURRENT_POSITION_NOT_SET) return pos
+        return (pos - d).coerceAtLeast(0L)
     }
 }

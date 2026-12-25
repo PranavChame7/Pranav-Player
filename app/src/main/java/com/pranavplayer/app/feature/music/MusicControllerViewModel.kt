@@ -31,6 +31,7 @@ import com.pranavplayer.app.core.database.LongAudioResumeEntity
 import com.pranavplayer.app.core.database.MusicFavoriteEntity
 import com.pranavplayer.app.core.datastore.MusicQueueCheckpoint
 import com.pranavplayer.app.core.datastore.PersistedQueueItem
+import com.pranavplayer.app.core.datastore.FftVisualizerMode
 import com.pranavplayer.app.core.datastore.FolderViewMode
 import com.pranavplayer.app.core.datastore.UserPreferences
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
@@ -93,6 +94,7 @@ data class MusicPlayerUiState(
     val ambientSecondary: Color = Color(0xFF0F766E),
     val sleepTimerEndMs: Long = 0L,
     val audioEnergy: Float = 0f,
+    val fftBins: List<Float> = emptyList(),
 )
 
 @OptIn(UnstableApi::class)
@@ -126,6 +128,8 @@ class MusicControllerViewModel @Inject constructor(
     private val ambientColorsFlow = MutableStateFlow(Color(0xFF1D4ED8) to Color(0xFF0F766E))
     private val sleepTimerFlow = MutableStateFlow(0L)
     private val audioEnergyFlow = MutableStateFlow(0f)
+    private val fftBinsFlow = MutableStateFlow<List<Float>>(List(32) { 0f })
+    private val visualizerVisibleFlow = MutableStateFlow(false)
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 12)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -254,9 +258,14 @@ class MusicControllerViewModel @Inject constructor(
                     val dur = ctrl.duration.coerceAtLeast(0L)
                     positionFlow.value = pos
                     if (dur > 0L) durationFlow.value = dur
+                    val wantFft = ctrl.isPlaying && visualizerVisibleFlow.value && uiState.value.preferences.fftVisualizerMode != FftVisualizerMode.OFF
+                    PranavPlaybackService.sharedAudioProcessor.setFftVisualizerActive(wantFft)
                     audioEnergyFlow.value = if (ctrl.isPlaying) {
                         PranavPlaybackService.sharedAudioProcessor.latestAudioEnergy()
                     } else 0f
+                    if (wantFft) {
+                        fftBinsFlow.value = PranavPlaybackService.sharedAudioProcessor.latestFftBins().toList()
+                    }
                     if (ctrl.isPlaying && ++checkpointTick % 12 == 0) {
                         persistMusicCheckpoint(pos)
                     }
@@ -572,6 +581,21 @@ class MusicControllerViewModel @Inject constructor(
         viewModelScope.launch {
             prefsRepo.setDsp(preset, updated.eqBandsDb, updated.bassBoostDb, updated.nightMode, updated.downmixMode)
         }
+    }
+
+    fun setVisualizerVisible(visible: Boolean) {
+        visualizerVisibleFlow.value = visible
+        if (!visible) {
+            PranavPlaybackService.sharedAudioProcessor.setFftVisualizerActive(false)
+            fftBinsFlow.value = List(32) { 0f }
+        }
+    }
+
+    fun cycleFftVisualizerMode() = viewModelScope.launch {
+        val modes = FftVisualizerMode.entries
+        val cur = uiState.value.preferences.fftVisualizerMode
+        val next = modes[(modes.indexOf(cur) + 1) % modes.size]
+        prefsRepo.setFftVisualizerMode(next)
     }
 
     fun setVocalReductionPercent(percent: Int) {

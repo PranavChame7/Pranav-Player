@@ -17,7 +17,10 @@ import com.pranavplayer.app.core.datastore.SortDirection
 import com.pranavplayer.app.core.datastore.SortSpec
 import com.pranavplayer.app.core.datastore.VideoFilter
 import com.pranavplayer.app.core.datastore.VideoSortField
+import com.pranavplayer.app.core.datastore.VisualEffectsMode
+import com.pranavplayer.app.core.ui.motion.PranavMotionConfig
 import com.pranavplayer.app.core.media.FormatUtils
+import com.pranavplayer.app.core.media.MkvClusterScanner
 import com.pranavplayer.app.core.media.SmartDecoderRouter
 import com.pranavplayer.app.core.media.VideoItem
 import com.pranavplayer.app.feature.library.LibrarySorter
@@ -80,6 +83,21 @@ class PranavCoreTests {
     }
 
     @Test
+    fun mkvClusterScannerFindsValidClusterAndIgnoresRandomNoise() {
+        val noise = ByteArray(64) { 0x11 }
+        assertEquals(-1, MkvClusterScanner.findClusterHeaderIndex(noise, noise.size))
+
+        // Insert a valid Matroska Cluster header at offset 20: 1F 43 B6 75 + VINT size 0x8F (1 byte) + Timestamp child 0xE7
+        noise[20] = 0x1F; noise[21] = 0x43; noise[22] = 0xB6.toByte(); noise[23] = 0x75
+        noise[24] = 0x8F.toByte()
+        noise[25] = 0xE7.toByte()
+        assertEquals(20, MkvClusterScanner.findClusterHeaderIndex(noise, noise.size))
+        assertTrue(MkvClusterScanner.isSeekMapDegenerate(false, 7_200_000_000L, 0L, 0L))
+        assertTrue(MkvClusterScanner.isSeekMapDegenerate(true, 7_200_000_000L, 0L, 0L))
+        assertTrue(!MkvClusterScanner.isSeekMapDegenerate(true, 7_200_000_000L, 3_600_000_000L, 5_400_000_000L))
+    }
+
+    @Test
     fun seekMathNeverReturnsZeroOnTimeUnsetOrRapidDoubleTaps() {
         assertEquals(7_200_000L, PlayerSeekMath.resolveSafeDuration(PlayerSeekMath.TIME_UNSET, 7_200_000L))
         assertNull(PlayerSeekMath.computeScrubTargetMs(0.5f, 0L))
@@ -89,6 +107,20 @@ class PranavCoreTests {
         val tap2 = PlayerSeekMath.computeStepSeekTargetMs(tap1, 60_000L, 10_000L, PlayerSeekMath.TIME_UNSET)
         val tap3 = PlayerSeekMath.computeStepSeekTargetMs(tap2, 60_000L, 10_000L, 7_200_000L)
         assertEquals(70_000L, tap1); assertEquals(80_000L, tap2); assertEquals(90_000L, tap3)
+    }
+
+    @Test
+    fun visualEffectsMotionConfigRespectsThermalAndReducedMotion() {
+        val ultra = PranavMotionConfig(VisualEffectsMode.ULTRA_3D, gyroParallaxEnabled = true, systemReducedMotion = false, thermalThrottled = false)
+        assertTrue(ultra.shadersEnabled && ultra.threeDEnabled && ultra.gyroActive)
+
+        val warm = PranavMotionConfig(VisualEffectsMode.ULTRA_3D, gyroParallaxEnabled = true, systemReducedMotion = false, thermalThrottled = true)
+        assertEquals(VisualEffectsMode.BALANCED, warm.effectiveMode)
+        assertTrue(!warm.shadersEnabled && warm.threeDEnabled && !warm.gyroActive)
+
+        val reduced = PranavMotionConfig(VisualEffectsMode.ULTRA_3D, gyroParallaxEnabled = true, systemReducedMotion = true, thermalThrottled = false)
+        assertEquals(VisualEffectsMode.MINIMAL, reduced.effectiveMode)
+        assertTrue(reduced.isMinimal && !reduced.threeDEnabled && !reduced.shadersEnabled)
     }
 
     @Test
@@ -112,7 +144,7 @@ class PranavCoreTests {
         val payload = PranavBackupPayload(bluetoothAudioDelayMs = -180L, watchLog = listOf(BackupWatchLogItem("k1", "content://video/1", "Interstellar", "Interstellar (2014)", year = 2014, isCompleted = true)))
         assertEquals(-180L, PranavBackupSerializer.decodeValidated(PranavBackupSerializer.encode(payload)).getOrThrow().bluetoothAudioDelayMs)
         assertTrue(PranavBackupSerializer.decodeValidated("").isFailure)
-        assertEquals(4, AccentPreset.entries.size); assertEquals(4, FftVisualizerMode.entries.size); assertEquals(3, ResumeBehavior.entries.size)
+        assertEquals(6, AccentPreset.entries.size); assertEquals(4, FftVisualizerMode.entries.size); assertEquals(3, ResumeBehavior.entries.size)
         assertEquals(1, listOf(WatchLogEntity("e1", "content://v/1", "Dark", "Dark · S01E01", showName = "Dark", season = 1, episode = 1, isSeries = true)).size)
     }
 }

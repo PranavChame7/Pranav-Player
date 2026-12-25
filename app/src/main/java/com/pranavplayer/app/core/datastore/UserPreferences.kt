@@ -5,11 +5,19 @@ import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.EqPreset
 import kotlinx.serialization.Serializable
 
+enum class VisualEffectsMode(val label: String, val subtitle: String) {
+    ULTRA_3D("Ultra 3D & Shaders", "AGSL Liquid Aurora, luminous glass borders, 3D tilt, coverflow & shockwaves"),
+    BALANCED("Balanced Glass", "3D touch tilt, frosted glass & expressive springs without continuous shaders"),
+    MINIMAL("Battery Saver", "Minimal flat motion with zero shaders or 3D transforms"),
+}
+
 enum class AccentPreset(val label: String, val primaryArgb: Long, val secondaryArgb: Long) {
-    VLC_ORANGE("VLC Orange", 0xFFFF7A00, 0xFFFF9E40),
-    PURE_WHITE("Pure White", 0xFFF8FAFC, 0xFFCBD5E1),
-    CINEMA_BLUE("Cinema Blue", 0xFF38BDF8, 0xFF60A5FA),
-    DYNAMIC("Dynamic Color", 0xFFFF7A00, 0xFFFF9E40),
+    AURORA_EMBER("Aurora Ember", 0xFFFF7A00, 0xFFFF3D71),
+    ELECTRIC_CYAN("Electric Cyan", 0xFF00E5FF, 0xFF7C4DFF),
+    ROYAL_GOLD("Royal Gold", 0xFFF5B041, 0xFFFF8C42),
+    EMERALD_NEON("Emerald Neon", 0xFF10B981, 0xFF06B6D4),
+    PURE_PLATINUM("Pure Platinum", 0xFFF8FAFC, 0xFF94A3B8),
+    DYNAMIC("Wallpaper", 0xFFFF7A00, 0xFFFF3D71),
 }
 
 enum class LaunchOrientationMode(val label: String, val description: String) {
@@ -26,7 +34,7 @@ enum class FftVisualizerMode(val label: String) {
 }
 
 enum class ThemeMode(val label: String) {
-    DEEP_OBSIDIAN("Cinema Black"),
+    DEEP_OBSIDIAN("Midnight Glass"),
     AMOLED_BLACK("AMOLED Black"),
     DYNAMIC_DARK("Dynamic Color"),
 }
@@ -133,12 +141,14 @@ data class MusicQueueCheckpoint(
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DEEP_OBSIDIAN,
     val dynamicColor: Boolean = false,
-    val accentPreset: AccentPreset = AccentPreset.VLC_ORANGE,
+    val accentPreset: AccentPreset = AccentPreset.AURORA_EMBER,
+    val visualEffectsMode: VisualEffectsMode = VisualEffectsMode.ULTRA_3D,
+    val gyroParallaxEnabled: Boolean = true,
     val fillAroundCutout: Boolean = true,
     val cleanTitleMode: Boolean = true,
     val onboardingCompleted: Boolean = false,
     val thumbnailCacheMaxMb: Int = 200,
-    val fftVisualizerMode: FftVisualizerMode = FftVisualizerMode.OFF,
+    val fftVisualizerMode: FftVisualizerMode = FftVisualizerMode.AURORA_BARS,
     val lastBackupAt: Long = 0L,
     val monthlyBackupReminder: Boolean = true,
 

@@ -47,12 +47,14 @@ class UserPreferencesRepository @Inject constructor(
             UserPreferences(
                 themeMode = enumOr(p[K.THEME], ThemeMode.DEEP_OBSIDIAN),
                 dynamicColor = p[K.DYNAMIC_COLOR] ?: false,
-                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.VLC_ORANGE),
+                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.AURORA_EMBER),
+                visualEffectsMode = enumOr(p[K.VISUAL_EFFECTS], VisualEffectsMode.ULTRA_3D),
+                gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: true,
                 fillAroundCutout = p[K.FILL_CUTOUT] ?: true,
                 cleanTitleMode = p[K.CLEAN_TITLE] ?: true,
                 onboardingCompleted = p[K.ONBOARDING_DONE] ?: false,
                 thumbnailCacheMaxMb = p[K.THUMB_CACHE_MB] ?: 200,
-                fftVisualizerMode = enumOr(p[K.FFT_VISUALIZER_MODE], FftVisualizerMode.OFF),
+                fftVisualizerMode = enumOr(p[K.FFT_VISUALIZER_MODE], FftVisualizerMode.AURORA_BARS),
                 lastBackupAt = p[K.LAST_BACKUP_AT] ?: 0L,
                 monthlyBackupReminder = p[K.MONTHLY_BACKUP_REMINDER] ?: true,
                 folderViewMode = enumOr(p[K.FOLDER_VIEW], FolderViewMode.FLAT),
@@ -107,6 +109,8 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setThemeMode(mode: ThemeMode) { dataStore.edit { it[K.THEME] = mode.name } }
     suspend fun setDynamicColor(enabled: Boolean) { dataStore.edit { it[K.DYNAMIC_COLOR] = enabled } }
     suspend fun setAccentPreset(preset: AccentPreset) { dataStore.edit { it[K.ACCENT_PRESET] = preset.name; it[K.DYNAMIC_COLOR] = preset == AccentPreset.DYNAMIC } }
+    suspend fun setVisualEffectsMode(mode: VisualEffectsMode) { dataStore.edit { it[K.VISUAL_EFFECTS] = mode.name } }
+    suspend fun setGyroParallaxEnabled(enabled: Boolean) { dataStore.edit { it[K.GYRO_PARALLAX] = enabled } }
     suspend fun setFillAroundCutout(enabled: Boolean) { dataStore.edit { it[K.FILL_CUTOUT] = enabled } }
     suspend fun setCleanTitleMode(enabled: Boolean) { dataStore.edit { it[K.CLEAN_TITLE] = enabled } }
     suspend fun setOnboardingCompleted(done: Boolean) { dataStore.edit { it[K.ONBOARDING_DONE] = done } }
@@ -189,6 +193,8 @@ class UserPreferencesRepository @Inject constructor(
         val THEME = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val ACCENT_PRESET = stringPreferencesKey("accent_preset")
+        val VISUAL_EFFECTS = stringPreferencesKey("visual_effects_mode")
+        val GYRO_PARALLAX = booleanPreferencesKey("gyro_parallax")
         val FILL_CUTOUT = booleanPreferencesKey("fill_cutout")
         val CLEAN_TITLE = booleanPreferencesKey("clean_title_mode")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")

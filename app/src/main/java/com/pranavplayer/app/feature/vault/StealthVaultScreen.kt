@@ -83,6 +83,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalView
 import com.pranavplayer.app.core.ui.components.PranavGlowButton
 import com.pranavplayer.app.core.ui.motion.PranavHaptics
+import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
+import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -160,6 +162,7 @@ fun StealthVaultScreen(
     var confirmPin by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     val hostView = LocalView.current
+    val ringTime by rememberShaderTimeSeconds(active = !isUnlocked, speed = 1.15f)
 
     // Hardening: FLAG_SECURE blocks screenshots & blanks Recent Apps; auto-lock on background/screen off
     DisposableEffect(activity, lifecycleOwner) {
@@ -252,8 +255,7 @@ fun StealthVaultScreen(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-                        modifier = Modifier.size(84.dp),
+                        modifier = Modifier.size(84.dp).prismaticBorderShader(42.dp, 2.dp, { ringTime }),
                     ) {
                         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Rounded.Lock, null, tint = LocalPranavColors.current.accentCyan, modifier = Modifier.size(38.dp))

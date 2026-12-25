@@ -345,7 +345,22 @@ fun PranavAppRoot(
         )
     }
 
-    NavHost(navController = navController, startDestination = Routes.HOME) {
+    NavHost(
+        navController = navController,
+        startDestination = Routes.HOME,
+        enterTransition = {
+            slideInHorizontally(PranavMotion.spatialDefault()) { it / 5 } + fadeIn(PranavMotion.effectDefault())
+        },
+        exitTransition = {
+            slideOutHorizontally(PranavMotion.spatialDefault()) { -it / 8 } + fadeOut(PranavMotion.effectFast())
+        },
+        popEnterTransition = {
+            slideInHorizontally(PranavMotion.spatialDefault()) { -it / 8 } + fadeIn(PranavMotion.effectDefault())
+        },
+        popExitTransition = {
+            slideOutHorizontally(PranavMotion.spatialDefault()) { it / 5 } + fadeOut(PranavMotion.effectFast())
+        },
+    ) {
         composable(Routes.HOME) {
             var section by rememberSaveable { mutableStateOf(AppSection.VIDEO) }
             var videoTab by rememberSaveable { mutableStateOf(VideoHomeTab.CINEMA) }
@@ -752,6 +767,10 @@ fun PranavAppRoot(
 
         composable(
             route = Routes.PLAYER,
+            enterTransition = { scaleIn(PranavMotion.spatialDefault(), initialScale = 0.92f) + fadeIn(PranavMotion.effectDefault()) },
+            exitTransition = { scaleOut(PranavMotion.effectFast(), targetScale = 0.94f) + fadeOut(PranavMotion.effectFast()) },
+            popEnterTransition = { scaleIn(PranavMotion.spatialDefault(), initialScale = 0.94f) + fadeIn(PranavMotion.effectDefault()) },
+            popExitTransition = { scaleOut(PranavMotion.effectFast(), targetScale = 0.92f) + fadeOut(PranavMotion.effectFast()) },
             arguments = listOf(
                 navArgument("uri") { type = NavType.StringType; defaultValue = "" },
                 navArgument("title") { type = NavType.StringType; defaultValue = "Video" },
@@ -791,6 +810,7 @@ fun PranavAppRoot(
                 showName = currentVideoObj?.showName,
                 nextEpisodeLabel = nextVideo?.episodePill ?: nextVideo?.cleanTitle,
                 fallbackDurationMs = currentVideoObj?.durationMs ?: 0L,
+                fallbackFileSizeBytes = currentVideoObj?.sizeBytes ?: 0L,
                 initialWidth = currentVideoObj?.width ?: 0,
                 initialHeight = currentVideoObj?.height ?: 0,
                 isSeriesEpisode = currentVideoObj?.isSeriesEpisode == true,

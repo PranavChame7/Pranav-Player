@@ -301,7 +301,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         let report = SelfTestReport {
             core_version: env!("CARGO_PKG_VERSION"),
             dsp_ok, vocal_reduction_ok, fft_ok, subtitle_ok, sub_matcher_ok, lyrics_ok, playlist_ok, hasher_ok, filename_ok, all_passed,
-            summary: if all_passed { "All 9 Rust v4.2 native engines verified in-process.".to_string() }
+            summary: if all_passed { "All 9 Rust v5.0 native engines verified in-process.".to_string() }
             else { "One or more Rust native checks failed.".to_string() },
         };
         to_jstring(&env, &serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()))

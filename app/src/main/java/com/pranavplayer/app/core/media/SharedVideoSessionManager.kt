@@ -6,7 +6,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -16,7 +15,6 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.extractor.DefaultExtractorsFactory
 import com.pranavplayer.app.core.database.PlaybackStateDao
 import com.pranavplayer.app.core.datastore.DecoderMode
 import com.pranavplayer.core.nativebridge.BidirectionalAudioDelaySink
@@ -32,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,12 +42,21 @@ data class ActiveVideoSessionMeta(
     val absolutePath: String? = null,
     val showName: String? = null,
     val fallbackDurationMs: Long = 0L,
+    val fileSizeBytes: Long = 0L,
     val isVaultItem: Boolean = false,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val siblingUris: List<Triple<String, String, String>> = emptyList(),
     val siblingIndex: Int = -1,
 )
 
+/**
+ * VLC-Grade Local Video Session Coordinator (v4.2.2):
+ * - Permanently wires RustAudioProcessor (zero-JNI bypass when flat) + BidirectionalAudioDelaySink (identity when 0ms),
+ *   so Volume Boost (101–200%), 10-band EQ, Bass Boost, Night Mode, and Audio Delay apply LIVE with ZERO player rebuilds
+ *   and ZERO resets to 00:00.
+ * - Uses SeekableLocalExtractorsFactory(fileSizeBytes) so unindexed & broken-Cues MKV movies always seek accurately.
+ * - Lean local-file buffering (2.5s / 15s / 500ms) + SeekParameters.CLOSEST_SYNC default for instant startup & seeks.
+ */
 @OptIn(UnstableApi::class)
 @Singleton
 class SharedVideoSessionManager @Inject constructor(
@@ -62,7 +70,6 @@ class SharedVideoSessionManager @Inject constructor(
     private var _player: ExoPlayer? = null
     private var _rustProcessor: RustAudioProcessor? = null
     private var _delaySink: BidirectionalAudioDelaySink? = null
-    private var _usesCustomAudioPipeline: Boolean = false
 
     private val _activeMeta = MutableStateFlow<ActiveVideoSessionMeta?>(null)
     val activeMeta: StateFlow<ActiveVideoSessionMeta?> = _activeMeta.asStateFlow()
@@ -76,7 +83,6 @@ class SharedVideoSessionManager @Inject constructor(
     val currentPlayer: ExoPlayer? get() = _player
     val rustAudioProcessor: RustAudioProcessor? get() = _rustProcessor
     val audioDelaySink: BidirectionalAudioDelaySink? get() = _delaySink
-    val usesCustomAudioPipeline: Boolean get() = _usesCustomAudioPipeline
 
     init {
         engineCoordinator.registerVideoTeardown { forceReleaseAll() }
@@ -88,19 +94,16 @@ class SharedVideoSessionManager @Inject constructor(
         initialAudioDelayMs: Long,
         exactFrameSeek: Boolean = false,
         forceRecreate: Boolean = false,
-        requireCustomAudioPipeline: Boolean = false,
     ): Pair<ExoPlayer, Boolean> {
         engineCoordinator.activateVideoEngine()
 
-        val needCustomAudio = requireCustomAudioPipeline || !initialDsp.isFlatBypass || initialAudioDelayMs != 0L
         val existing = _player
         val existingMeta = _activeMeta.value
         val canReuse = !forceRecreate &&
             existing != null &&
             existingMeta != null &&
             existingMeta.mediaKey == meta.mediaKey &&
-            existingMeta.decoderMode == meta.decoderMode &&
-            (!needCustomAudio || _usesCustomAudioPipeline)
+            existingMeta.decoderMode == meta.decoderMode
 
         if (canReuse && existing != null) {
             _activeMeta.value = meta
@@ -116,40 +119,30 @@ class SharedVideoSessionManager @Inject constructor(
             DecoderMode.HW -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
         }
 
-        val renderersFactory = if (needCustomAudio) {
-            val processor = RustAudioProcessor(initialDsp)
-            _rustProcessor = processor
-            _usesCustomAudioPipeline = true
-            object : NextRenderersFactory(appContext) {
-                override fun buildAudioSink(
-                    ctx: Context,
-                    enableFloatOutput: Boolean,
-                    enableAudioTrackPlaybackParams: Boolean,
-                ): AudioSink {
-                    val baseSink = DefaultAudioSink.Builder(ctx)
-                        .setEnableFloatOutput(false)
-                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                        .setAudioProcessors(arrayOf(processor))
-                        .build()
-                    return BidirectionalAudioDelaySink(baseSink).also {
-                        it.setAudioDelayMs(initialAudioDelayMs)
-                        _delaySink = it
-                    }
-                }
-            }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true)
-        } else {
-            _rustProcessor = null
-            _delaySink = null
-            _usesCustomAudioPipeline = false
-            NextRenderersFactory(appContext)
-                .setExtensionRendererMode(extMode)
-                .setEnableDecoderFallback(true)
-        }
+        val processor = RustAudioProcessor(initialDsp)
+        _rustProcessor = processor
 
+        val renderersFactory = object : NextRenderersFactory(appContext) {
+            override fun buildAudioSink(
+                ctx: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink {
+                val baseSink = DefaultAudioSink.Builder(ctx)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(processor))
+                    .build()
+                return BidirectionalAudioDelaySink(baseSink).also {
+                    it.setAudioDelayMs(initialAudioDelayMs)
+                    _delaySink = it
+                }
+            }
+        }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true)
+
+        val resolvedFileSize = resolveFileSizeBytes(meta.absolutePath, meta.fileSizeBytes)
         val dataSourceFactory = DefaultDataSource.Factory(appContext)
-        val extractorsFactory = DefaultExtractorsFactory()
-            .setConstantBitrateSeekingEnabled(true)
-            .setConstantBitrateSeekingAlwaysEnabled(true)
+        val extractorsFactory = SeekableLocalExtractorsFactory(resolvedFileSize)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(2_500, 15_000, 500, 1_000)
@@ -171,29 +164,31 @@ class SharedVideoSessionManager @Inject constructor(
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
-        applyAudioOffloadPolicy(built, initialDsp)
         _player = built
         _activeMeta.value = meta
         return built to false
     }
 
-    fun applySeekParameters(player: ExoPlayer, exactFrameSeek: Boolean) {
-        player.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
+    private fun resolveFileSizeBytes(absolutePath: String?, fallbackBytes: Long): Long {
+        if (!absolutePath.isNullOrBlank()) {
+            val len = runCatching { File(absolutePath).takeIf { it.exists() && it.isFile }?.length() ?: 0L }.getOrDefault(0L)
+            if (len > 0L) return len
+        }
+        return if (fallbackBytes > 0L) fallbackBytes else C.LENGTH_UNSET.toLong()
     }
 
-    fun applyAudioOffloadPolicy(player: ExoPlayer, dsp: DspSettings) {
-        val offloadMode = if (dsp.isFlatBypass && !_usesCustomAudioPipeline) {
-            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-        } else {
-            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+    fun resolvePlayableUri(mediaUri: String, absolutePath: String?): Uri {
+        if (!absolutePath.isNullOrBlank()) {
+            val f = File(absolutePath)
+            if (f.exists() && f.isFile && f.canRead() && f.length() > 0L) {
+                return Uri.fromFile(f)
+            }
         }
-        val offloadPrefs = TrackSelectionParameters.AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(offloadMode)
-            .build()
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .setAudioOffloadPreferences(offloadPrefs)
-            .build()
+        return Uri.parse(mediaUri)
+    }
+
+    fun applySeekParameters(player: ExoPlayer, exactFrameSeek: Boolean) {
+        player.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
     }
 
     fun updateExternalSubCues(cues: List<SubtitleCue>) { _externalSubCues.value = cues }
@@ -248,7 +243,6 @@ class SharedVideoSessionManager @Inject constructor(
         _player = null
         _rustProcessor = null
         _delaySink = null
-        _usesCustomAudioPipeline = false
         _externalSubCues.value = emptyList()
         _activeMeta.value = null
         thumbnailManager.clearScrubPreviewCache()

@@ -3,12 +3,8 @@ package com.pranavplayer.app.feature.music
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -122,7 +118,18 @@ import com.pranavplayer.app.core.ui.components.MetadataPill
 import com.pranavplayer.app.core.ui.components.FavoriteHeartBurstButton
 import com.pranavplayer.app.core.ui.components.MorphingPlayPauseButton
 import com.pranavplayer.app.core.ui.components.PranavIconButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material.icons.rounded.GraphicEq
+import com.pranavplayer.app.core.datastore.FftVisualizerMode
 import com.pranavplayer.app.core.ui.components.WavyAudioSeekbar
+import com.pranavplayer.app.core.ui.motion.FlipCard3D
+import com.pranavplayer.app.core.ui.motion.coverflow3D
+import com.pranavplayer.app.core.ui.motion.pressTilt3D
+import com.pranavplayer.app.core.ui.motion.rememberGyroscopeTilt
+import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
+import com.pranavplayer.app.core.ui.motion.scrollReveal3D
+import com.pranavplayer.app.core.ui.shaders.liquidAuroraShader
+import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 import com.pranavplayer.app.core.ui.theme.AnimatedEqualizerBars
 import com.pranavplayer.core.nativebridge.EqPreset
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
@@ -245,6 +252,8 @@ fun MusicLibraryView(
                                         Surface(
                                             modifier = Modifier
                                                 .width(156.dp)
+                                                .coverflow3D(featuredRowState, "feat_$album", maxRotationY = 12f)
+                                                .pressTilt3D(maxTiltDeg = 7f)
                                                 .clip(RoundedCornerShape(18.dp))
                                                 .clickable { onPlayTracks(list, 0, false) },
                                             shape = RoundedCornerShape(18.dp),
@@ -264,7 +273,7 @@ fun MusicLibraryView(
                     }
                     items(albums, key = { it.key }) { (album, list) ->
                         Surface(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).scrollReveal3D().pressTilt3D(maxTiltDeg = 5f).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
@@ -287,7 +296,7 @@ fun MusicLibraryView(
                 LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 152.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(artists, key = { it.key }) { (artist, list) ->
                         Surface(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).scrollReveal3D().pressTilt3D(maxTiltDeg = 5f).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
@@ -323,7 +332,7 @@ private fun MusicTrackList(
             val isActive = track.mediaKey == activeMediaKey
             var menu by remember { mutableStateOf(false) }
             Surface(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPlayTracks(tracks, idx, false) },
+                modifier = Modifier.fillMaxWidth().scrollReveal3D().pressTilt3D(maxTiltDeg = 4f).clip(RoundedCornerShape(14.dp)).clickable { onPlayTracks(tracks, idx, false) },
                 shape = RoundedCornerShape(14.dp),
                 color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, if (isActive) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
@@ -373,7 +382,9 @@ fun DockedMiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
+            .pressTilt3D(maxTiltDeg = 4f, pressedScale = 0.98f)
             .clip(RoundedCornerShape(16.dp))
+            .prismaticBorderShader(16.dp, 1.3.dp, { borderTime }, enabled = state.isPlaying)
             .clickable(onClick = onExpand)
             .pointerInput(track.mediaKey) {
                 detectHorizontalDragGestures(
@@ -437,6 +448,13 @@ fun NowPlayingScreen(
     var showQualityDialog by remember { mutableStateOf(false) }
     var showVocalSlider by remember { mutableStateOf(false) }
     var dragDownY by remember { mutableFloatStateOf(0f) }
+    val auroraTime by rememberShaderTimeSeconds(active = true, speed = 0.72f)
+    val gyroTilt by rememberGyroscopeTilt(enabled = !showLyrics)
+
+    DisposableEffect(Unit) {
+        viewModel.setVisualizerVisible(true)
+        onDispose { viewModel.setVisualizerVisible(false) }
+    }
 
     BackHandler(enabled = true) {
         when {
@@ -457,7 +475,13 @@ fun NowPlayingScreen(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { translationY = dragDownY.coerceAtLeast(0f) }
-            .background(Brush.verticalGradient(listOf(state.ambientPrimary.copy(alpha = 0.34f), Color(0xFF090A0D), Color(0xFF090A0D))))
+                        .liquidAuroraShader(
+                primaryColor = state.ambientPrimary,
+                secondaryColor = state.ambientSecondary,
+                baseColor = Color(0xFF07080C),
+                timeProvider = { auroraTime },
+                audioEnergyProvider = { state.audioEnergy },
+            )
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -505,18 +529,16 @@ fun NowPlayingScreen(
             // Center Area: Artwork OR Interactive Synced .lrc Lyrics
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (!showLyrics) {
-                    AnimatedContent(
-                        targetState = artFlipped,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    FlipCard3D(
+                        flipped = artFlipped,
+                        gyroTilt = gyroTilt,
                         modifier = Modifier
                             .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
                             .pointerInput(Unit) {
                                 detectTapGestures(onDoubleTap = { artFlipped = !artFlipped })
                             },
-                        label = "art_specs_toggle",
-                    ) { isFlipped ->
-                        if (!isFlipped) {
+                        front = {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -537,7 +559,8 @@ fun NowPlayingScreen(
                                     Icon(Icons.Rounded.FlipCameraAndroid, "Flip for Specs", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
                                 }
                             }
-                        } else {
+                        },
+                        back = {
                             Surface(
                                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).clickable { artFlipped = false },
                                 shape = RoundedCornerShape(24.dp),
@@ -569,8 +592,8 @@ fun NowPlayingScreen(
                                                 onClick = { viewModel.updateDsp(state.dspSettings.copy(eqBandsDb = preset.bandsDb), preset) },
                                                 label = { Text(preset.label, style = TabularLabelSmall) },
                                             )
-                                        }
-                                    }
+                        },
+                    )
                                 }
                             }
                         }
@@ -622,6 +645,18 @@ fun NowPlayingScreen(
                         }
                     }
                 }
+            }
+
+            // Real-Time 32-Band Rust FFT Audio Visualizer (0% CPU when Off)
+            if (!showLyrics && state.preferences.fftVisualizerMode != FftVisualizerMode.OFF) {
+                MusicVisualizerCanvas(
+                    mode = state.preferences.fftVisualizerMode,
+                    bins = state.fftBins,
+                    primaryColor = MaterialTheme.colorScheme.primary,
+                    secondaryColor = MaterialTheme.colorScheme.secondary,
+                    isPlaying = state.isPlaying,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
             }
 
             // Sing / Mid-Side Vocal Reduction Slider (Rust DSP)
@@ -698,6 +733,13 @@ fun NowPlayingScreen(
                 }
                 IconButton(onClick = { showVocalSlider = !showVocalSlider }) {
                     Icon(Icons.Rounded.MicOff, "Sing Vocal Reduction", tint = if (state.dspSettings.vocalReductionPercent > 0 || showVocalSlider) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f))
+                }
+                IconButton(onClick = viewModel::cycleFftVisualizerMode) {
+                    Icon(
+                        Icons.Rounded.GraphicEq,
+                        "FFT Visualizer",
+                        tint = if (state.preferences.fftVisualizerMode != FftVisualizerMode.OFF) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f),
+                    )
                 }
                 IconButton(onClick = { showEqSheet = true }) {
                     Icon(Icons.Rounded.Equalizer, "Rust DSP EQ", tint = Color.White.copy(alpha = 0.85f))

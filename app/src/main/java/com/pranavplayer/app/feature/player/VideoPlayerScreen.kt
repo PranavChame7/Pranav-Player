@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.SurfaceTexture
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -16,7 +15,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Rational
-import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -158,6 +156,7 @@ import com.pranavplayer.app.core.ui.components.DoubleTapArcRipple
 import com.pranavplayer.app.core.ui.components.FastForwardDropPill
 import com.pranavplayer.app.core.ui.components.GlowingVideoSeekbar
 import com.pranavplayer.app.core.ui.components.LiquidLevelCapsule
+import com.pranavplayer.app.core.ui.components.MorphingPlayPauseButton
 import com.pranavplayer.app.core.ui.motion.PranavHaptics
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
@@ -182,6 +181,7 @@ fun VideoPlayerScreen(
     showName: String? = null,
     nextEpisodeLabel: String? = null,
     fallbackDurationMs: Long = 0L,
+    fallbackFileSizeBytes: Long = 0L,
     initialWidth: Int = 0,
     initialHeight: Int = 0,
     isSeriesEpisode: Boolean = false,
@@ -217,7 +217,7 @@ fun VideoPlayerScreen(
     val scrubPreviewBitmap by viewModel.scrubPreviewBitmap.collectAsStateWithLifecycle()
 
     var decoderMode by remember(mediaUri) { mutableStateOf(prefs.defaultDecoderMode) }
-    var customAudioRequested by remember(mediaUri) { mutableStateOf(false) }
+    var hadColorFiltersActive by remember(mediaUri) { mutableStateOf(false) }
     var engineRebuildToken by remember(mediaUri) { mutableIntStateOf(0) }
     var textureGeneration by remember(mediaUri) { mutableIntStateOf(0) }
     var lastValidPositionMs by remember(mediaUri) { mutableLongStateOf(0L) }
@@ -241,6 +241,7 @@ fun VideoPlayerScreen(
     var askResumePromptMs by remember(mediaUri) { mutableStateOf<Long?>(null) }
 
     var pendingDoubleTapTargetMs by remember { mutableStateOf<Long?>(null) }
+    var seekInFlightDeadlineMs by remember(mediaUri) { mutableLongStateOf(0L) }
     var doubleTapCommitJob by remember { mutableStateOf<Job?>(null) }
 
     var hudText by remember { mutableStateOf<String?>(null) }
@@ -314,12 +315,12 @@ fun VideoPlayerScreen(
         val meta = ActiveVideoSessionMeta(
             mediaUri = mediaUri, mediaTitle = mediaTitle, rawFileName = rawFileName, mediaKey = mediaKey,
             absolutePath = absolutePath, showName = showName, fallbackDurationMs = fallbackDurationMs,
-            isVaultItem = isVaultItem, decoderMode = decoderMode, siblingUris = siblingUris, siblingIndex = siblingIndex,
+            fileSizeBytes = fallbackFileSizeBytes, isVaultItem = isVaultItem, decoderMode = decoderMode,
+            siblingUris = siblingUris, siblingIndex = siblingIndex,
         )
         viewModel.sessionManager.acquireOrCreatePlayer(
             meta = meta, initialDsp = dspSettings, initialAudioDelayMs = audioDelayMs,
             exactFrameSeek = prefs.exactFrameSeek, forceRecreate = engineRebuildToken > 0,
-            requireCustomAudioPipeline = customAudioRequested,
         )
     }
 
@@ -372,13 +373,16 @@ fun VideoPlayerScreen(
         if (initialWidth > 0 && initialHeight > 0) applySmartOrientationIfNeeded(initialWidth, initialHeight, fallbackDurationMs)
     }
 
-    fun rebuildEnginePreservingPosition(nextDecoder: DecoderMode, needCustomAudio: Boolean, toastTitle: String? = null, toastSub: String? = null) {
+    fun switchDecoderPreservingPosition(nextDecoder: DecoderMode, toastTitle: String? = null, toastSub: String? = null) {
+        if (nextDecoder == decoderMode) return
         val anchorPos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs
-        lastValidPositionMs = anchorPos; currentPosMs = anchorPos
+        lastValidPositionMs = anchorPos
+        currentPosMs = anchorPos
+        seekInFlightDeadlineMs = System.currentTimeMillis() + 2_500L
         textureViewRef?.let { player.clearVideoTextureView(it) }
         decoderMode = nextDecoder
-        customAudioRequested = needCustomAudio || customAudioRequested
-        textureGeneration += 1; engineRebuildToken += 1
+        textureGeneration += 1
+        engineRebuildToken += 1
         if (toastTitle != null) { hudText = toastTitle; hudSubtext = toastSub }
     }
 
@@ -412,7 +416,14 @@ fun VideoPlayerScreen(
     }
 
     LaunchedEffect(player, colorFilters) {
-        if (!colorFilters.isActive) { runCatching { player.setVideoEffects(emptyList()) }; return@LaunchedEffect }
+        if (!colorFilters.isActive) {
+            if (hadColorFiltersActive) {
+                hadColorFiltersActive = false
+                runCatching { player.setVideoEffects(emptyList()) }
+            }
+            return@LaunchedEffect
+        }
+        hadColorFiltersActive = true
         val effects = buildList<Effect> {
             if (colorFilters.brightness != 0f) add(Brightness(colorFilters.brightness))
             if (colorFilters.contrast != 0f) add(Contrast(colorFilters.contrast))
@@ -440,7 +451,7 @@ fun VideoPlayerScreen(
             audioDelayMs = if (isBtConnected && prefs.autoApplyBluetoothDelay) prefs.bluetoothAudioDelayMs else saved.audioDelayMs
             subtitleDelayMs = saved.subtitleDelayMs
             playbackSpeed = saved.playbackSpeed.coerceIn(0.25f, 4.0f)
-            zoomScale = saved.zoomScale.coerceIn(VideoZoomEngine.MIN_ZOOM_SCALE, VideoZoomEngine.MAX_ZOOM_SCALE)
+            zoomScale = saved.zoomScale.coerceIn(VideoZoomEngine.MIN_ZOOM_SCALE, VideoZoomEngine.MAX_ZOOM_SCALE).let { if (abs(it - 1.0f) < 0.05f) 1.0f else it }
             saved.aspectRatioMode?.let { runCatching { aspectRatioMode = AspectRatioMode.valueOf(it) } }
             player.playbackParameters = PlaybackParameters(playbackSpeed)
         }
@@ -458,8 +469,10 @@ fun VideoPlayerScreen(
             prefs.resumeBehavior == ResumeBehavior.ASK_BEFORE_RESUMING && savedPos > 5_000L -> { askResumePromptMs = (savedPos - rewindMs).coerceAtLeast(0L); 0L }
             else -> (savedPos - rewindMs).coerceAtLeast(0L)
         }
+        viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(audioDelayMs)
         lastValidPositionMs = resumeMs; currentPosMs = resumeMs
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(mediaUri)), resumeMs)
+        if (resumeMs > 0L) seekInFlightDeadlineMs = System.currentTimeMillis() + 2_000L
+        player.setMediaItem(MediaItem.fromUri(viewModel.sessionManager.resolvePlayableUri(mediaUri, absolutePath)), resumeMs)
         player.prepare()
         player.playWhenReady = true
     }
@@ -467,8 +480,9 @@ fun VideoPlayerScreen(
     LaunchedEffect(engineRebuildToken) {
         if (engineRebuildToken <= 0) return@LaunchedEffect
         val restorePos = lastValidPositionMs.coerceAtLeast(0L)
+        if (restorePos > 0L) seekInFlightDeadlineMs = System.currentTimeMillis() + 2_500L
         player.playbackParameters = PlaybackParameters(playbackSpeed)
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(mediaUri)), restorePos)
+        player.setMediaItem(MediaItem.fromUri(viewModel.sessionManager.resolvePlayableUri(mediaUri, absolutePath)), restorePos)
         player.prepare(); player.playWhenReady = true
     }
 
@@ -503,7 +517,7 @@ fun VideoPlayerScreen(
             }
             override fun onPlayerError(error: PlaybackException) {
                 val nextMode = SmartDecoderRouter.nextFallbackMode(decoderMode)
-                if (nextMode != null) rebuildEnginePreservingPosition(nextMode, customAudioRequested, "Switched to ${nextMode.badge}", "Resumed at ${FormatUtils.formatDuration(lastValidPositionMs)}")
+                if (nextMode != null) switchDecoderPreservingPosition(nextMode, "Switched to ${nextMode.badge}", "Resumed at ${FormatUtils.formatDuration(lastValidPositionMs)}")
                 else { hudText = "Playback Error"; hudSubtext = error.errorCodeName }
             }
             override fun onVideoSizeChanged(size: VideoSize) {
@@ -523,11 +537,7 @@ fun VideoPlayerScreen(
                                 videoCodecName = fmt.codecs ?: fmt.sampleMimeType?.substringAfter('/') ?: "-"
                                 if (fmt.frameRate > 0f) {
                                     videoFps = fmt.frameRate
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                        textureViewRef?.surfaceTexture?.let { st ->
-                                            runCatching { val s = Surface(st); s.setFrameRate(fmt.frameRate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE); s.release() }
-                                        }
-                                    }
+                                    // Frame rate logged for Stats for Nerds; TextureView Surface stays exclusively owned by Media3.
                                 }
                             }
                             C.TRACK_TYPE_AUDIO -> {
@@ -557,16 +567,24 @@ fun VideoPlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            persistNow(); player.removeListener(listener)
-            textureViewRef?.let { player.clearVideoTextureView(it) }
-            if (!handingOffToPopup && engineRebuildToken == 0) { viewModel.clearScrubPreviewCache(); viewModel.sessionManager.releaseIfNotInPopup() }
+            val isCurrentSessionPlayer = viewModel.sessionManager.currentPlayer === player
+            if (isCurrentSessionPlayer) {
+                persistNow()
+            }
+            runCatching { player.removeListener(listener) }
+            textureViewRef?.let { runCatching { player.clearVideoTextureView(it) } }
+            if (!handingOffToPopup && isCurrentSessionPlayer) {
+                viewModel.clearScrubPreviewCache()
+                viewModel.sessionManager.releaseIfNotInPopup()
+            }
         }
     }
 
     LaunchedEffect(player, abLoopA, abLoopB, sleepTimerEndMs) {
         var tick = 0
         while (true) {
-            if (!isScrubbing && pendingDoubleTapTargetMs == null) {
+            val seekingNow = System.currentTimeMillis() < seekInFlightDeadlineMs && (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE || player.currentPosition == 0L)
+            if (!isScrubbing && pendingDoubleTapTargetMs == null && !seekingNow) {
                 val p = player.currentPosition.coerceAtLeast(0L)
                 currentPosMs = p
                 if (p > 0L && player.playbackState == Player.STATE_READY) lastValidPositionMs = p
@@ -606,16 +624,18 @@ fun VideoPlayerScreen(
     }
 
     fun applyDspUpdate(updated: DspSettings, preset: com.pranavplayer.core.nativebridge.EqPreset) {
-        dspSettings = updated; eqPreset = preset
-        if (!updated.isFlatBypass && !viewModel.sessionManager.usesCustomAudioPipeline) rebuildEnginePreservingPosition(decoderMode, needCustomAudio = true)
-        else { viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated); viewModel.sessionManager.applyAudioOffloadPolicy(player, updated) }
+        dspSettings = updated
+        eqPreset = preset
+        // Instant lock-free Rust DSP update — NEVER rebuilds ExoPlayer or resets position!
+        viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated)
         viewModel.saveDspSettings(preset, updated.eqBandsDb, updated.bassBoostDb, updated.nightMode, updated.downmixMode)
     }
 
     fun applyAudioDelayUpdate(ms: Long) {
-        audioDelayMs = ms; if (!isBtConnected) perVideoBaseAudioDelayMs = ms
-        if (ms != 0L && !viewModel.sessionManager.usesCustomAudioPipeline) rebuildEnginePreservingPosition(decoderMode, needCustomAudio = true)
-        else viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(ms)
+        audioDelayMs = ms
+        if (!isBtConnected) perVideoBaseAudioDelayMs = ms
+        // Instant atomic delay update — NEVER rebuilds ExoPlayer or resets position!
+        viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(ms)
     }
 
     fun applyVolume200(newPercent: Float) {
@@ -624,14 +644,18 @@ fun VideoPlayerScreen(
         val maxSys = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         if (clamped <= 100f) {
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, ((clamped / 100f) * maxSys).toInt(), 0)
-            if (dspSettings.boostPercent != 100) { dspSettings = dspSettings.copy(boostPercent = 100); viewModel.sessionManager.rustAudioProcessor?.updateSettings(dspSettings) }
+            if (dspSettings.boostPercent != 100) {
+                val flat = dspSettings.copy(boostPercent = 100)
+                dspSettings = flat
+                viewModel.sessionManager.rustAudioProcessor?.updateSettings(flat)
+            }
             hudAccentColor = Color.White
         } else {
             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, maxSys, 0)
             val updated = dspSettings.copy(boostPercent = clamped.toInt().coerceIn(100, 200))
             dspSettings = updated
-            if (!viewModel.sessionManager.usesCustomAudioPipeline) rebuildEnginePreservingPosition(decoderMode, needCustomAudio = true)
-            else viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated)
+            // Instant lock-free 101–200% Rust boost — NEVER rebuilds ExoPlayer!
+            viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated)
             hudAccentColor = Color(0xFFFF7A00)
         }
         val pct = clamped.toInt()
@@ -643,7 +667,7 @@ fun VideoPlayerScreen(
         val target = PlayerSeekMath.computeStepSeekTargetMs(pendingDoubleTapTargetMs, player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs, deltaMs, safeDurationNow())
         pendingDoubleTapTargetMs = target; currentPosMs = target; lastValidPositionMs = target
         doubleTapCommitJob?.cancel()
-        doubleTapCommitJob = scope.launch { delay(180L); player.seekTo(target); pendingDoubleTapTargetMs = null }
+        doubleTapCommitJob = scope.launch { delay(180L); seekInFlightDeadlineMs = System.currentTimeMillis() + 1_500L; player.seekTo(target); pendingDoubleTapTargetMs = null }
         if (showArc) {
             val stepSec = abs((deltaMs / 1000L).toInt()).coerceAtLeast(1)
             val prev = doubleTapBadge
@@ -681,7 +705,7 @@ fun VideoPlayerScreen(
     }
 
     val showSkipIntro = (isSeriesEpisode || !showName.isNullOrBlank()) && !skipIntroDismissed && currentPosMs in 5_000L..240_000L && durationMs > 300_000L
-    val isZoomedOrPanned = abs(zoomScale - 1.0f) > 0.02f || abs(panOffset.x) > 1f || abs(panOffset.y) > 1f
+    val isZoomedOrPanned = abs(zoomScale - 1.0f) >= 0.05f || abs(panOffset.x) > 4f || abs(panOffset.y) > 4f
     val qualitySubTag = remember(videoWidth, videoHeight, decoderMode) {
         listOfNotNull(FormatUtils.deriveResolutionBadge(videoWidth, videoHeight, null), decoderMode.badge).joinToString(" · ")
     }
@@ -720,22 +744,22 @@ fun VideoPlayerScreen(
                     factory = { ctx ->
                         TextureView(ctx).also { tv ->
                             textureViewRef = tv
-                            tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                                    player.setVideoTextureView(tv)
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && videoFps > 0f) {
-                                        runCatching { val s = Surface(st); s.setFrameRate(videoFps, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE); s.release() }
-                                    }
-                                }
-                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { player.clearVideoTextureView(tv); return true }
-                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                            }
-                            if (tv.isAvailable) player.setVideoTextureView(tv)
+                            tv.isOpaque = false
+                            // Attach ONCE on creation; Media3 manages SurfaceTextureListener internally without re-creating Surfaces every frame!
+                            player.setVideoTextureView(tv)
                         }
                     },
-                    update = { tv -> if (tv.isAvailable) player.setVideoTextureView(tv) },
-                    onRelease = { tv -> player.clearVideoTextureView(tv) },
+                    update = { tv ->
+                        // Guard against recomposition spam: only rebind if player instance itself changed
+                        if (tv.tag !== player) {
+                            tv.tag = player
+                            player.setVideoTextureView(tv)
+                        }
+                    },
+                    onRelease = { tv ->
+                        tv.tag = null
+                        player.clearVideoTextureView(tv)
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -767,7 +791,7 @@ fun VideoPlayerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(isLocked, prefs.gestureSensitivity, prefs.doubleTapSeekSeconds, prefs.longPressSpeed, baseSize, viewW, viewH, fillDetentScale) {
+                .pointerInput(player, isLocked, prefs.gestureSensitivity, prefs.doubleTapSeekSeconds, prefs.longPressSpeed, baseSize, viewW, viewH, fillDetentScale) {
                     awaitEachGesture {
                         val firstDown = awaitFirstDown(requireUnconsumed = false)
                         val downPos = firstDown.position
@@ -803,11 +827,15 @@ fun VideoPlayerScreen(
                                         val safeDur = safeDurationNow()
                                         if (safeDur > 0L) {
                                             val finalPos = (seekStartPos + seekAccumMs).coerceIn(0L, safeDur)
-                                            lastValidPositionMs = finalPos; currentPosMs = finalPos; player.seekTo(finalPos)
+                                            lastValidPositionMs = finalPos; currentPosMs = finalPos; seekInFlightDeadlineMs = System.currentTimeMillis() + 1_500L; player.seekTo(finalPos)
                                         }
                                         isScrubbing = false; viewModel.clearSeekPreview()
                                     }
                                     UnifiedGestureState.ZOOM_PAN -> {
+                                        if (abs(zoomScale - 1.0f) < 0.05f) {
+                                            zoomScale = 1.0f
+                                            panOffset = PanOffset2D()
+                                        }
                                         zoomPillHideJob?.cancel()
                                         zoomPillHideJob = scope.launch { delay(1_000L); zoomPillVisible = false }
                                     }
@@ -992,10 +1020,10 @@ fun VideoPlayerScreen(
         if (statsVisible) {
             Surface(modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().displayCutoutPadding().padding(top = 60.dp, start = 20.dp), shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.80f)) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Stats for Nerds · Pranav v4.2", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("Decoder: ${decoderMode.badge} · Sink: ${if (viewModel.sessionManager.usesCustomAudioPipeline) "Rust DSP" else "Stock Fast-Path"}", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
+                    Text("Stats for Nerds · Pranav v5.0", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Decoder: ${decoderMode.badge} · Rust DSP: ${if (dspSettings.isFlatBypass) "Bypass (0% CPU)" else "Active (${dspSettings.boostPercent}%)"}", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
                     Text("Video: ${videoWidth}×${videoHeight} @ ${"%.2f".format(videoFps)} fps · $videoCodecName", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
-                    Text("Zoom: ${(zoomScale * 100).toInt()}% · Aspect: ${aspectRatioMode.label} · TextureView", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
+                    Text("Seekable: ${player.isCurrentMediaItemSeekable} · Zoom: ${(zoomScale * 100).toInt()}% · ${aspectRatioMode.label}", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -1036,9 +1064,13 @@ fun VideoPlayerScreen(
                         Surface(onClick = { performSafeStepSeek(-prefs.doubleTapSeekSeconds * 1000L) }, shape = CircleShape, color = Color.Black.copy(alpha = 0.50f), modifier = Modifier.size(50.dp)) {
                             Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Replay10, "Rewind", tint = Color.White, modifier = Modifier.size(28.dp)) }
                         }
-                        Surface(onClick = { if (player.isPlaying) player.pause() else player.play() }, shape = CircleShape, color = Color.Black.copy(alpha = 0.62f), border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.24f)), modifier = Modifier.size(64.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White, modifier = Modifier.size(36.dp)) }
-                        }
+                        MorphingPlayPauseButton(
+                            isPlaying = isPlaying,
+                            onClick = { if (player.isPlaying) player.pause() else player.play() },
+                            buttonSize = 66.dp,
+                            containerColor = Color.Black.copy(alpha = 0.66f),
+                            iconColor = Color.White,
+                        )
                         Surface(onClick = { performSafeStepSeek(prefs.doubleTapSeekSeconds * 1000L) }, shape = CircleShape, color = Color.Black.copy(alpha = 0.50f), modifier = Modifier.size(50.dp)) {
                             Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Forward10, "Forward", tint = Color.White, modifier = Modifier.size(28.dp)) }
                         }
@@ -1069,7 +1101,7 @@ fun VideoPlayerScreen(
                                 onScrubMove = { target -> currentPosMs = target; scrubTargetMs = target; scrubDeltaMs = target - barScrubStartPos; viewModel.requestSeekPreview(Uri.parse(mediaUri), target) },
                                 onScrubEnd = { target ->
                                     val safeDur = safeDurationNow()
-                                    if (safeDur > 0L) { val clamped = target.coerceIn(0L, safeDur); lastValidPositionMs = clamped; currentPosMs = clamped; player.seekTo(clamped) }
+                                    if (safeDur > 0L) { val clamped = target.coerceIn(0L, safeDur); lastValidPositionMs = clamped; currentPosMs = clamped; seekInFlightDeadlineMs = System.currentTimeMillis() + 1_500L; player.seekTo(clamped) }
                                     isScrubbing = false; viewModel.clearSeekPreview()
                                 },
                                 modifier = Modifier.weight(1f),
@@ -1131,7 +1163,7 @@ fun VideoPlayerScreen(
                 when (activeSheet) {
                     ActivePlayerSheet.DECODER -> AdaptivePlayerSheet(isLandscape, "Decoder Mode", { activeSheet = ActivePlayerSheet.NONE }) {
                         DecoderMode.entries.forEach { mode ->
-                            Row(Modifier.fillMaxWidth().clickable { if (mode != decoderMode) rebuildEnginePreservingPosition(mode, customAudioRequested, "Decoder: ${mode.badge}", mode.label); activeSheet = ActivePlayerSheet.NONE }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(Modifier.fillMaxWidth().clickable { if (mode != decoderMode) switchDecoderPreservingPosition(mode, "Decoder: ${mode.badge}", mode.label); activeSheet = ActivePlayerSheet.NONE }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("${mode.badge} · ${mode.label}", color = if (decoderMode == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                                 if (decoderMode == mode) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
                             }

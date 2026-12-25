@@ -123,6 +123,11 @@ import com.pranavplayer.app.core.ui.components.MediaThumbnail
 import com.pranavplayer.app.core.ui.components.MetadataPill
 import com.pranavplayer.app.core.ui.components.SortAndFilterBottomSheet
 import com.pranavplayer.app.core.ui.components.VideoThumbnailBox
+import com.pranavplayer.app.core.ui.motion.coverflow3D
+import com.pranavplayer.app.core.ui.motion.pressTilt3D
+import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
+import com.pranavplayer.app.core.ui.motion.scrollReveal3D
+import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlinx.coroutines.launch
@@ -139,6 +144,7 @@ fun ContinueWatchingCarousel(
     if (items.isEmpty()) return
     val rowState = rememberLazyListState()
     val snapFling = rememberSnapFlingBehavior(lazyListState = rowState)
+    val heroShaderTime by rememberShaderTimeSeconds(active = true, speed = 0.85f)
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -156,18 +162,22 @@ fun ContinueWatchingCarousel(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(items, key = { it.mediaKey }) { video ->
+                val isLeadHero = items.firstOrNull()?.mediaKey == video.mediaKey
                 Column(
                     modifier = Modifier
-                        .width(248.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .width(268.dp)
+                        .coverflow3D(rowState, video.mediaKey, maxRotationY = 12f)
+                        .pressTilt3D(maxTiltDeg = 7f)
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { onResume(video) },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
+                            .prismaticBorderShader(16.dp, 1.5.dp, { heroShaderTime }, enabled = isLeadHero)
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     ) {
                         MediaThumbnail(video.uri, video.effectiveTitle(cleanTitleMode), Modifier.fillMaxSize(), customImagePath = video.customThumbnailPath)
@@ -192,7 +202,7 @@ fun ContinueWatchingCarousel(
                         )
                         // Overlay 2: Slim 3dp VLC-orange progress bar
                         Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter).background(LocalPranavColors.current.progressTrack)) {
-                            Box(Modifier.fillMaxWidth(video.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                            Box(Modifier.fillMaxWidth(video.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(LocalPranavColors.current.accentGradient))
                         }
                     }
                     Text(
@@ -1155,7 +1165,7 @@ fun SeriesCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpenSeries),
+        modifier = modifier.fillMaxWidth().scrollReveal3D().pressTilt3D(maxTiltDeg = 6f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onOpenSeries),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
@@ -1228,7 +1238,9 @@ fun CinemaVideoListRow(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .scrollReveal3D()
+            .pressTilt3D(maxTiltDeg = 5f)
+            .clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainer,

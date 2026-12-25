@@ -1,4 +1,4 @@
-name: Build & Release Pranav Player v4.2.0
+name: Build & Release Pranav Player v5.0.0
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
       release_tag:
         description: "GitHub Release tag"
         required: true
-        default: "v4.2.0"
+        default: "v5.0.0"
         type: string
   push:
     tags:
@@ -22,13 +22,13 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Rust Core + Pranav Player v4.2.0 APK
+    name: Rust Core + Pranav Player v5.0.0 APK
     runs-on: ubuntu-latest
 
     env:
       PINNED_NDK_VERSION: "27.2.12479018"
       GRADLE_VERSION: "8.11.1"
-      APP_VERSION: "4.2.0"
+      APP_VERSION: "5.0.0"
 
     steps:
       - name: Checkout repository
@@ -208,7 +208,7 @@ jobs:
       - name: Upload APK & Checksum Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pranav-player-v4.2.0-apks
+          name: pranav-player-v5.0.0-apks
           path: dist-apks/*
           if-no-files-found: error
 
