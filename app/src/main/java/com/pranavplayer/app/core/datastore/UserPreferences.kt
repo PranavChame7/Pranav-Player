@@ -1,6 +1,8 @@
 package com.pranavplayer.app.core.datastore
 
 import androidx.compose.runtime.Immutable
+import com.pranavplayer.core.nativebridge.AutotuneKey
+import com.pranavplayer.core.nativebridge.AutotuneScale
 import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.EqPreset
 import kotlinx.serialization.Serializable
@@ -206,6 +208,10 @@ data class UserPreferences(
     val bassBoostDb: Float = 0f,
     val nightMode: Boolean = false,
     val downmixMode: DownmixMode = DownmixMode.PASSTHROUGH,
+    val autotuneStrengthPercent: Int = 0,
+    val autotuneKey: AutotuneKey = AutotuneKey.C,
+    val autotuneScale: AutotuneScale = AutotuneScale.CHROMATIC,
+    val autotuneRetuneSpeedPercent: Int = 65,
 
     val junkAudioMinDurationSec: Int = 30,
     val musicCrossfadeSeconds: Int = 0,

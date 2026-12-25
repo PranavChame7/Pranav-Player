@@ -27,6 +27,9 @@ class NativeModelsTest {
         assertFalse(settings.isFlatBypass)
         assertTrue(DspSettings().isFlatBypass)
         assertEquals(8, EqPreset.entries.size)
+        assertEquals(12, AutotuneKey.entries.size)
+        assertEquals(5, AutotuneScale.entries.size)
+        assertFalse(DspSettings(autotuneStrengthPercent = 65).isFlatBypass)
     }
 
     @Test

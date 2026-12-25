@@ -1,8 +1,8 @@
 [package]
 name = "video_core"
-version = "5.3.1"
+version = "5.3.3"
 edition = "2021"
-description = "Zero-Crash Audio DSP, Radix-2 FFT Visualizer, Fuzzy Subtitle Matcher, LRC Lyrics, Local M3U, 64-bit Hasher & Clean Filename Core for Pranav Player v5.3"
+description = "Zero-Crash Audio DSP, Radix-2 FFT Visualizer, Fuzzy Subtitle Matcher, LRC Lyrics, Local M3U, 64-bit Hasher & Clean Filename Core for Pranav Player v5.3.3"
 
 [lib]
 name = "video_core"

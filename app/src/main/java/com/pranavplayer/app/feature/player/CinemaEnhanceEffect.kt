@@ -89,60 +89,55 @@ private class CinemaEnhanceShaderProgram(
     }
 
     companion object {
-        private const val VERTEX_SHADER = """
-            #version 100
-            attribute vec4 aFramePosition;
-            uniform mat4 uTransformationMatrix;
-            uniform mat4 uTexTransformationMatrix;
-            varying vec2 vTexSamplingCoord;
-            void main() {
-                gl_Position = uTransformationMatrix * aFramePosition;
-                vec4 texCoord = vec4(aFramePosition.x * 0.5 + 0.5, aFramePosition.y * 0.5 + 0.5, 0.0, 1.0);
-                vTexSamplingCoord = (uTexTransformationMatrix * texCoord).xy;
-            }
-        """
+        // GLSL ES 1.00 (OpenGL ES 2.0 default — zero leading blank line before #version so Adreno never rejects shader!)
+        private const val VERTEX_SHADER =
+            "#version 100\n" +
+            "attribute vec4 aFramePosition;\n" +
+            "uniform mat4 uTransformationMatrix;\n" +
+            "uniform mat4 uTexTransformationMatrix;\n" +
+            "varying vec2 vTexSamplingCoord;\n" +
+            "void main() {\n" +
+            "    gl_Position = uTransformationMatrix * aFramePosition;\n" +
+            "    vec4 texCoord = vec4(aFramePosition.x * 0.5 + 0.5, aFramePosition.y * 0.5 + 0.5, 0.0, 1.0);\n" +
+            "    vTexSamplingCoord = (uTexTransformationMatrix * texCoord).xy;\n" +
+            "}\n"
 
-        private const val FRAGMENT_SHADER = """
-            #version 100
-            precision mediump float;
-            uniform sampler2D uTexSampler;
-            uniform float uTexelW;
-            uniform float uTexelH;
-            uniform float uSharpness;
-            uniform float uClarity;
-            varying vec2 vTexSamplingCoord;
-
-            void main() {
-                vec4 center = texture2D(uTexSampler, vTexSamplingCoord);
-                vec3 rgb = center.rgb;
-
-                if (uSharpness > 0.01) {
-                    vec3 n = texture2D(uTexSampler, vTexSamplingCoord + vec2(0.0, uTexelH)).rgb;
-                    vec3 s = texture2D(uTexSampler, vTexSamplingCoord - vec2(0.0, uTexelH)).rgb;
-                    vec3 e = texture2D(uTexSampler, vTexSamplingCoord + vec2(uTexelW, 0.0)).rgb;
-                    vec3 w = texture2D(uTexSampler, vTexSamplingCoord - vec2(uTexelW, 0.0)).rgb;
-                    vec3 avg = (n + s + e + w) * 0.25;
-                    vec3 detail = clamp(rgb - avg, vec3(-0.18), vec3(0.18));
-                    rgb = rgb + detail * (uSharpness * 1.45);
-                }
-
-                if (uClarity > 0.01) {
-                    vec2 step2 = vec2(uTexelW * 2.5, uTexelH * 2.5);
-                    vec3 c1 = texture2D(uTexSampler, vTexSamplingCoord + vec2(step2.x, step2.y)).rgb;
-                    vec3 c2 = texture2D(uTexSampler, vTexSamplingCoord + vec2(-step2.x, step2.y)).rgb;
-                    vec3 c3 = texture2D(uTexSampler, vTexSamplingCoord + vec2(step2.x, -step2.y)).rgb;
-                    vec3 c4 = texture2D(uTexSampler, vTexSamplingCoord + vec2(-step2.x, -step2.y)).rgb;
-                    vec3 localAvg = (c1 + c2 + c3 + c4) * 0.25;
-                    float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-                    float midMask = 4.0 * luma * (1.0 - luma);
-                    vec3 micro = clamp(rgb - localAvg, vec3(-0.22), vec3(0.22));
-                    rgb = rgb + micro * (uClarity * 0.85 * (0.35 + 0.65 * midMask));
-                    vec3 sCurve = rgb * rgb * (3.0 - 2.0 * rgb);
-                    rgb = mix(rgb, sCurve, uClarity * 0.22);
-                }
-
-                gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), center.a);
-            }
-        """
+        private const val FRAGMENT_SHADER =
+            "#version 100\n" +
+            "precision mediump float;\n" +
+            "uniform sampler2D uTexSampler;\n" +
+            "uniform float uTexelW;\n" +
+            "uniform float uTexelH;\n" +
+            "uniform float uSharpness;\n" +
+            "uniform float uClarity;\n" +
+            "varying vec2 vTexSamplingCoord;\n" +
+            "void main() {\n" +
+            "    vec4 center = texture2D(uTexSampler, vTexSamplingCoord);\n" +
+            "    vec3 rgb = center.rgb;\n" +
+            "    if (uSharpness > 0.01) {\n" +
+            "        vec3 n = texture2D(uTexSampler, vTexSamplingCoord + vec2(0.0, uTexelH)).rgb;\n" +
+            "        vec3 s = texture2D(uTexSampler, vTexSamplingCoord - vec2(0.0, uTexelH)).rgb;\n" +
+            "        vec3 e = texture2D(uTexSampler, vTexSamplingCoord + vec2(uTexelW, 0.0)).rgb;\n" +
+            "        vec3 w = texture2D(uTexSampler, vTexSamplingCoord - vec2(uTexelW, 0.0)).rgb;\n" +
+            "        vec3 avg = (n + s + e + w) * 0.25;\n" +
+            "        vec3 detail = clamp(rgb - avg, vec3(-0.18), vec3(0.18));\n" +
+            "        rgb = rgb + detail * (uSharpness * 1.45);\n" +
+            "    }\n" +
+            "    if (uClarity > 0.01) {\n" +
+            "        vec2 step2 = vec2(uTexelW * 2.5, uTexelH * 2.5);\n" +
+            "        vec3 c1 = texture2D(uTexSampler, vTexSamplingCoord + vec2(step2.x, step2.y)).rgb;\n" +
+            "        vec3 c2 = texture2D(uTexSampler, vTexSamplingCoord + vec2(-step2.x, step2.y)).rgb;\n" +
+            "        vec3 c3 = texture2D(uTexSampler, vTexSamplingCoord + vec2(step2.x, -step2.y)).rgb;\n" +
+            "        vec3 c4 = texture2D(uTexSampler, vTexSamplingCoord + vec2(-step2.x, -step2.y)).rgb;\n" +
+            "        vec3 localAvg = (c1 + c2 + c3 + c4) * 0.25;\n" +
+            "        float luma = dot(rgb, vec3(0.299, 0.587, 0.114));\n" +
+            "        float midMask = 4.0 * luma * (1.0 - luma);\n" +
+            "        vec3 micro = clamp(rgb - localAvg, vec3(-0.22), vec3(0.22));\n" +
+            "        rgb = rgb + micro * (uClarity * 0.85 * (0.35 + 0.65 * midMask));\n" +
+            "        vec3 sCurve = rgb * rgb * (3.0 - 2.0 * rgb);\n" +
+            "        rgb = mix(rgb, sCurve, uClarity * 0.22);\n" +
+            "    }\n" +
+            "    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), center.a);\n" +
+            "}\n"
     }
 }

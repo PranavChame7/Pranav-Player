@@ -1,3 +1,4 @@
+pub mod autotune;
 pub mod dsp;
 pub mod fft;
 pub mod filename;

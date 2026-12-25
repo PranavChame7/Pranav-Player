@@ -7,6 +7,7 @@ import kotlin.math.max
 enum class PlayerLaunchOrientation { LANDSCAPE, PORTRAIT }
 data class VideoBoxSize(val widthPx: Float, val heightPx: Float)
 data class PanOffset2D(val x: Float = 0f, val y: Float = 0f)
+data class ZoomPanResult(val zoom: Float, val pan: PanOffset2D)
 
 object VideoZoomEngine {
     const val MIN_ZOOM_SCALE = 0.25f
@@ -67,7 +68,7 @@ object VideoZoomEngine {
         oldZoom: Float, oldPan: PanOffset2D, zoomChange: Float,
         panChangeX: Float, panChangeY: Float, centroidX: Float, centroidY: Float,
         baseW: Float, baseH: Float, viewportW: Float, viewportH: Float,
-    ): Pair<Float, PanOffset2D> {
+    ): ZoomPanResult {
         val safeChange = if (zoomChange.isFinite() && zoomChange > 0f) zoomChange else 1f
         val newZoom = (oldZoom * safeChange).coerceIn(MIN_ZOOM_SCALE, MAX_ZOOM_SCALE)
         val ratio = if (oldZoom > 0f) newZoom / oldZoom else 1f
@@ -75,7 +76,7 @@ object VideoZoomEngine {
         val cyFromCenter = centroidY - viewportH / 2f
         val rawPanX = oldPan.x * ratio + cxFromCenter * (1f - ratio) + panChangeX
         val rawPanY = oldPan.y * ratio + cyFromCenter * (1f - ratio) + panChangeY
-        return newZoom to clampPanOffset(rawPanX, rawPanY, baseW, baseH, newZoom, viewportW, viewportH)
+        return ZoomPanResult(newZoom, clampPanOffset(rawPanX, rawPanY, baseW, baseH, newZoom, viewportW, viewportH))
     }
 
     fun resolveInitialOrientation(

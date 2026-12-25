@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.pranavplayer.core.nativebridge.AutotuneKey
+import com.pranavplayer.core.nativebridge.AutotuneScale
 import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.EqPreset
 import kotlinx.coroutines.flow.Flow
@@ -48,7 +50,7 @@ class UserPreferencesRepository @Inject constructor(
                 themeMode = enumOr(p[K.THEME], ThemeMode.DEEP_OBSIDIAN),
                 dynamicColor = p[K.DYNAMIC_COLOR] ?: false,
                 accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.AURORA_EMBER),
-                visualEffectsMode = enumOr(p[K.VISUAL_EFFECTS], VisualEffectsMode.ULTRA_3D),
+                visualEffectsMode = enumOr(p[K.VISUAL_EFFECTS], VisualEffectsMode.BALANCED),
                 gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: false,
                 fillAroundCutout = p[K.FILL_CUTOUT] ?: true,
                 cleanTitleMode = p[K.CLEAN_TITLE] ?: true,
@@ -95,6 +97,10 @@ class UserPreferencesRepository @Inject constructor(
                 bassBoostDb = p[K.BASS_BOOST] ?: 0f,
                 nightMode = p[K.NIGHT_MODE] ?: false,
                 downmixMode = enumOr(p[K.DOWNMIX], DownmixMode.PASSTHROUGH),
+                autotuneStrengthPercent = p[K.AUTOTUNE_STRENGTH] ?: 0,
+                autotuneKey = enumOr(p[K.AUTOTUNE_KEY], AutotuneKey.C),
+                autotuneScale = enumOr(p[K.AUTOTUNE_SCALE], AutotuneScale.CHROMATIC),
+                autotuneRetuneSpeedPercent = p[K.AUTOTUNE_SPEED] ?: 65,
                 junkAudioMinDurationSec = p[K.JUNK_AUDIO_SEC] ?: 30,
                 musicCrossfadeSeconds = p[K.CROSSFADE_SEC] ?: 0,
                 musicAutoplaySimilar = p[K.MUSIC_AUTOPLAY] ?: true,
@@ -199,6 +205,15 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setAutotune(strengthPercent: Int, key: AutotuneKey, scale: AutotuneScale, retuneSpeedPercent: Int) {
+        dataStore.edit {
+            it[K.AUTOTUNE_STRENGTH] = strengthPercent.coerceIn(0, 100)
+            it[K.AUTOTUNE_KEY] = key.name
+            it[K.AUTOTUNE_SCALE] = scale.name
+            it[K.AUTOTUNE_SPEED] = retuneSpeedPercent.coerceIn(0, 100)
+        }
+    }
+
     suspend fun setJunkAudioMinDurationSec(sec: Int) { dataStore.edit { it[K.JUNK_AUDIO_SEC] = sec.coerceIn(0, 180) } }
     suspend fun setMusicCrossfadeSeconds(sec: Int) { dataStore.edit { it[K.CROSSFADE_SEC] = sec.coerceIn(0, 12) } }
     suspend fun setMusicAutoplaySimilar(enabled: Boolean) { dataStore.edit { it[K.MUSIC_AUTOPLAY] = enabled } }
@@ -258,6 +273,10 @@ class UserPreferencesRepository @Inject constructor(
         val BASS_BOOST = floatPreferencesKey("bass_boost")
         val NIGHT_MODE = booleanPreferencesKey("night_mode")
         val DOWNMIX = stringPreferencesKey("downmix_mode")
+        val AUTOTUNE_STRENGTH = intPreferencesKey("autotune_strength_pct")
+        val AUTOTUNE_KEY = stringPreferencesKey("autotune_key")
+        val AUTOTUNE_SCALE = stringPreferencesKey("autotune_scale")
+        val AUTOTUNE_SPEED = intPreferencesKey("autotune_retune_speed_pct")
         val JUNK_AUDIO_SEC = intPreferencesKey("junk_audio_sec")
         val CROSSFADE_SEC = intPreferencesKey("crossfade_sec")
         val MUSIC_AUTOPLAY = booleanPreferencesKey("music_autoplay")

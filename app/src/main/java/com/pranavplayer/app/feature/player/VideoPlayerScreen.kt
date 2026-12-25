@@ -174,6 +174,9 @@ import java.util.Locale
 import kotlin.math.abs
 
 private enum class UnifiedGestureState { IDLE, ZOOM_PAN, BRIGHTNESS, VOLUME, SEEK, LONG_PRESS }
+private data class DoubleTapHudState(val isRight: Boolean, val seconds: Int)
+private data class LevelHudState(val isVolume: Boolean, val percent: Int)
+private data class AcquiredPlayerState(val player: androidx.media3.exoplayer.ExoPlayer?, val reusedFromPopup: Boolean)
 
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(ExperimentalLayoutApi::class)
@@ -256,8 +259,8 @@ fun VideoPlayerScreen(
     var hudText by remember { mutableStateOf<String?>(null) }
     var hudSubtext by remember { mutableStateOf<String?>(null) }
     var hudAccentColor by remember { mutableStateOf(Color.White) }
-    var doubleTapBadge by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
-    var liquidLevelHud by remember { mutableStateOf<Pair<Boolean, Int>?>(null) }
+    var doubleTapBadge by remember { mutableStateOf<DoubleTapHudState?>(null) }
+    var liquidLevelHud by remember { mutableStateOf<LevelHudState?>(null) }
     var zoomPillVisible by remember { mutableStateOf(false) }
     var zoomPillHideJob by remember { mutableStateOf<Job?>(null) }
 
@@ -320,10 +323,10 @@ fun VideoPlayerScreen(
         }
     }
 
-    val playerPair = remember(mediaUri, engineRebuildToken, activeEngine) {
+    val acquiredState = remember(mediaUri, engineRebuildToken, activeEngine) {
         if (activeEngine == VideoPlaybackEngine.VLC_NATIVE) {
             viewModel.sessionManager.forceReleaseAll()
-            null to false
+            AcquiredPlayerState(player = null, reusedFromPopup = false)
         } else {
             viewModel.vlcSessionManager.release()
             val meta = ActiveVideoSessionMeta(
@@ -332,14 +335,15 @@ fun VideoPlayerScreen(
                 fileSizeBytes = fallbackFileSizeBytes, isVaultItem = isVaultItem, decoderMode = decoderMode,
                 siblingUris = siblingUris, siblingIndex = siblingIndex,
             )
-            viewModel.sessionManager.acquireOrCreatePlayer(
+            val result = viewModel.sessionManager.acquireOrCreatePlayer(
                 meta = meta, initialDsp = dspSettings, initialAudioDelayMs = audioDelayMs,
                 exactFrameSeek = prefs.exactFrameSeek, forceRecreate = engineRebuildToken > 0,
             )
+            AcquiredPlayerState(player = result.first, reusedFromPopup = result.second)
         }
     }
-    val player = playerPair.first
-    val reusedFromPopup = playerPair.second
+    val player = acquiredState.player
+    val reusedFromPopup = acquiredState.reusedFromPopup
 
     fun enginePositionNow(): Long = if (isVlcEngine) {
         viewModel.vlcSessionManager.currentPositionMs().takeIf { it > 0L } ?: lastValidPositionMs
@@ -836,7 +840,7 @@ fun VideoPlayerScreen(
         }
         val pct = clamped.toInt()
         if (pct == 100) PranavHaptics.tick(hostView)
-        liquidLevelHud = true to pct
+        liquidLevelHud = LevelHudState(isVolume = true, percent = pct)
     }
 
     fun performSafeStepSeek(deltaMs: Long, showArc: Boolean = false, isRight: Boolean = deltaMs > 0L) {
@@ -869,7 +873,7 @@ fun VideoPlayerScreen(
         if (showArc) {
             val stepSec = abs((deltaMs / 1000L).toInt()).coerceAtLeast(1)
             val prev = doubleTapBadge
-            doubleTapBadge = isRight to (if (prev != null && prev.first == isRight) prev.second + stepSec else stepSec)
+            doubleTapBadge = DoubleTapHudState(isRight = isRight, seconds = if (prev != null && prev.isRight == isRight) prev.seconds + stepSec else stepSec)
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
@@ -1097,10 +1101,12 @@ fun VideoPlayerScreen(
                                 val centroid = event.calculateCentroid(useCurrent = true)
                                 if (zoomChange != 1f || panChange != Offset.Zero) {
                                     val prevZoom = zoomScale
-                                    val (nextZoom, nextPan) = VideoZoomEngine.applyPinchZoomAroundCentroid(
+                                    val zpResult = VideoZoomEngine.applyPinchZoomAroundCentroid(
                                         prevZoom, panOffset, zoomChange, panChange.x, panChange.y,
                                         centroid.x, centroid.y, baseSize.widthPx, baseSize.heightPx, viewW, viewH,
                                     )
+                                    val nextZoom = zpResult.zoom
+                                    val nextPan = zpResult.pan
                                     val crossed100 = (prevZoom < 1.0f && nextZoom >= 1.0f) || (prevZoom > 1.0f && nextZoom <= 1.0f)
                                     val crossedFill = fillDetentScale > 1.05f && ((prevZoom < fillDetentScale && nextZoom >= fillDetentScale) || (prevZoom > fillDetentScale && nextZoom <= fillDetentScale))
                                     if (crossed100 || crossedFill) PranavHaptics.tick(hostView)
@@ -1147,7 +1153,7 @@ fun VideoPlayerScreen(
                                         val cur = if (lp.screenBrightness < 0f) 0.5f else lp.screenBrightness
                                         val next = (cur - (dy / viewH) * 1.4f * sens).coerceIn(0.01f, 1.0f)
                                         lp.screenBrightness = next; w.attributes = lp
-                                        liquidLevelHud = false to (next * 100).toInt()
+                                        liquidLevelHud = LevelHudState(isVolume = false, percent = (next * 100).toInt())
                                     }
                                 }
                                 UnifiedGestureState.VOLUME -> { change.consume(); applyVolume200(virtualVolume200 - (dy / viewH) * 220f * sens) }
@@ -1226,7 +1232,7 @@ fun VideoPlayerScreen(
         }
 
         FastForwardDropPill(isLongPressBoostActive, prefs.longPressSpeed, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 18.dp))
-        liquidLevelHud?.let { (isVol, pct) -> LiquidLevelCapsule(isVol, pct, Modifier.align(if (isVol) Alignment.CenterEnd else Alignment.CenterStart).displayCutoutPadding().padding(horizontal = 24.dp)) }
+        liquidLevelHud?.let { hud -> LiquidLevelCapsule(hud.isVolume, hud.percent, Modifier.align(if (hud.isVolume) Alignment.CenterEnd else Alignment.CenterStart).displayCutoutPadding().padding(horizontal = 24.dp)) }
         hudText?.let { text ->
             Surface(modifier = Modifier.align(Alignment.Center), shape = RoundedCornerShape(14.dp), color = Color.Black.copy(alpha = 0.80f), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1235,12 +1241,12 @@ fun VideoPlayerScreen(
                 }
             }
         }
-        doubleTapBadge?.let { (isRight, secs) -> DoubleTapArcRipple(isRight, secs, Modifier.align(if (isRight) Alignment.CenterEnd else Alignment.CenterStart)) }
+        doubleTapBadge?.let { badge -> DoubleTapArcRipple(badge.isRight, badge.seconds, Modifier.align(if (badge.isRight) Alignment.CenterEnd else Alignment.CenterStart)) }
 
         if (statsVisible) {
             Surface(modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().displayCutoutPadding().padding(top = 60.dp, start = 20.dp), shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.80f)) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Stats for Nerds · Pranav v5.3 · ${activeEngine.badge}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Stats for Nerds · Pranav v5.3.3 · ${activeEngine.badge}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
                     Text("Engine: ${activeEngine.label} · Decoder: ${decoderMode.badge}", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
                     Text("Video: ${videoWidth}×${videoHeight} @ ${"%.2f".format(videoFps)} fps · $videoCodecName", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
                     Text(if (isVlcEngine) "Native C++ libVLC 3.7.6 · Vol ${dspSettings.boostPercent}% · Zoom ${(zoomScale * 100).toInt()}%" else "RAM 30s/60s · ${if (prefs.exactFrameSeek) "Exact" else "PREVIOUS_SYNC"} · Sharp ${(colorFilters.sharpness * 100).toInt()}% · Clarity ${(colorFilters.clarity * 100).toInt()}%", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)

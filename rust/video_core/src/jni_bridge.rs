@@ -1,3 +1,4 @@
+use crate::autotune::{AutotuneConfig, AutotuneScale};
 use crate::dsp::{DownmixMode, DspConfig, DspEngine, EqPreset, DSP_FFT_BINS, EQ_BAND_COUNT};
 use crate::filename::parse_filename;
 use crate::hasher::{compute_opensubtitles_hash_from_chunks, CHUNK_SIZE};
@@ -36,6 +37,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeConfigureDsp(
     env: JNIEnv, _class: JClass, handle: jlong, boost_gain: jfloat, eq_bands: JFloatArray,
     bass_boost_db: jfloat, night_mode: jboolean, downmix_mode: jint, vocal_reduction: jfloat,
+    autotune_strength: jfloat, autotune_key: jint, autotune_scale: jint, autotune_retune_speed: jfloat,
 ) {
     if handle == 0 { return; }
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -51,6 +53,12 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
             night_mode: night_mode == JNI_TRUE,
             downmix_mode: DownmixMode::from_i32(downmix_mode),
             vocal_reduction,
+            autotune: AutotuneConfig {
+                strength: autotune_strength,
+                key_semitone: autotune_key.rem_euclid(12) as u8,
+                scale: AutotuneScale::from_i32(autotune_scale),
+                retune_speed: autotune_retune_speed,
+            },
         });
     }));
 }
@@ -235,6 +243,7 @@ struct SelfTestReport {
     core_version: &'static str,
     dsp_ok: bool,
     vocal_reduction_ok: bool,
+    autotune_ok: bool,
     fft_ok: bool,
     subtitle_ok: bool,
     sub_matcher_ok: bool,
@@ -255,7 +264,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         dsp.configure(DspConfig {
             boost_gain: 2.0, eq_bands_db: EqPreset::Cinema.bands_db(),
             bass_boost_db: 4.0, night_mode: true,
-            downmix_mode: DownmixMode::Stereo, vocal_reduction: 0.0,
+            downmix_mode: DownmixMode::Stereo, vocal_reduction: 0.0, autotune: AutotuneConfig::default(),
         });
         let sample_frame: [i16; 6] = [18_000, 12_000, 15_000, 4_000, 5_000, 5_000];
         let mut in_bytes = Vec::with_capacity(12);
@@ -278,6 +287,14 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         let fft_written = vocal_dsp.copy_fft_bins(&mut bins);
         let fft_ok = fft_written == DSP_FFT_BINS && bins.iter().all(|v| v.is_finite());
 
+        let mut at_dsp = DspEngine::new(48_000, 2);
+        at_dsp.configure(DspConfig {
+            autotune: AutotuneConfig { strength: 0.85, key_semitone: 9, scale: AutotuneScale::Major, retune_speed: 0.9 },
+            ..Default::default()
+        });
+        let mut at_out = vec![0u8; v_in.len()];
+        let autotune_ok = at_dsp.process_pcm16_bytes(&v_in, &mut at_out) == v_in.len();
+
         let sub = parse_and_transform(b"1\n00:00:10,000 --> 00:00:12,000\nPranav Player\n", "srt", 500, 25.0, 25.0);
         let subtitle_ok = sub.cues.first().map(|c| c.start_ms == 10_500).unwrap_or(false);
 
@@ -297,10 +314,10 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         let fn_parsed = parse_filename("Interstellar.2014.1080p.BluRay.x265.Dual.Audio.ESub.mkv");
         let filename_ok = fn_parsed.display_title == "Interstellar (2014)";
 
-        let all_passed = dsp_ok && vocal_reduction_ok && fft_ok && subtitle_ok && sub_matcher_ok && lyrics_ok && playlist_ok && hasher_ok && filename_ok;
+        let all_passed = dsp_ok && vocal_reduction_ok && autotune_ok && fft_ok && subtitle_ok && sub_matcher_ok && lyrics_ok && playlist_ok && hasher_ok && filename_ok;
         let report = SelfTestReport {
             core_version: env!("CARGO_PKG_VERSION"),
-            dsp_ok, vocal_reduction_ok, fft_ok, subtitle_ok, sub_matcher_ok, lyrics_ok, playlist_ok, hasher_ok, filename_ok, all_passed,
+            dsp_ok, vocal_reduction_ok, autotune_ok, fft_ok, subtitle_ok, sub_matcher_ok, lyrics_ok, playlist_ok, hasher_ok, filename_ok, all_passed,
             summary: if all_passed { "All 9 Rust v5.0 native engines verified in-process.".to_string() }
             else { "One or more Rust native checks failed.".to_string() },
         };

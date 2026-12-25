@@ -43,6 +43,8 @@ import com.pranavplayer.app.core.media.ScopedStorageActionResult
 import com.pranavplayer.app.core.media.ActiveMediaEngine
 import com.pranavplayer.app.core.media.RuntimeEngineCoordinator
 import com.pranavplayer.app.core.media.StealthVaultManager
+import com.pranavplayer.core.nativebridge.AutotuneKey
+import com.pranavplayer.core.nativebridge.AutotuneScale
 import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.DspSettings
 import com.pranavplayer.core.nativebridge.EqPreset
@@ -251,6 +253,10 @@ class MusicControllerViewModel @Inject constructor(
                     bassBoostDb = prefs.bassBoostDb,
                     nightMode = prefs.nightMode,
                     downmixMode = prefs.downmixMode,
+                    autotuneStrengthPercent = prefs.autotuneStrengthPercent,
+                    autotuneKey = prefs.autotuneKey,
+                    autotuneScale = prefs.autotuneScale,
+                    autotuneRetuneSpeedPercent = prefs.autotuneRetuneSpeedPercent,
                 )
                 dspFlow.value = synced
                 presetFlow.value = prefs.eqPreset
@@ -643,6 +649,26 @@ class MusicControllerViewModel @Inject constructor(
         val cur = uiState.value.preferences.fftVisualizerMode
         val next = modes[(modes.indexOf(cur) + 1) % modes.size]
         prefsRepo.setFftVisualizerMode(next)
+    }
+
+    fun updateAutotune(
+        strengthPercent: Int = dspFlow.value.autotuneStrengthPercent,
+        key: AutotuneKey = dspFlow.value.autotuneKey,
+        scale: AutotuneScale = dspFlow.value.autotuneScale,
+        retuneSpeedPercent: Int = dspFlow.value.autotuneRetuneSpeedPercent,
+    ) {
+        val updated = dspFlow.value.copy(
+            autotuneStrengthPercent = strengthPercent.coerceIn(0, 100),
+            autotuneKey = key,
+            autotuneScale = scale,
+            autotuneRetuneSpeedPercent = retuneSpeedPercent.coerceIn(0, 100),
+        )
+        dspFlow.value = updated
+        PranavPlaybackService.sharedAudioProcessor.updateSettings(updated)
+        syncMusicOffload(updated)
+        viewModelScope.launch {
+            prefsRepo.setAutotune(updated.autotuneStrengthPercent, updated.autotuneKey, updated.autotuneScale, updated.autotuneRetuneSpeedPercent)
+        }
     }
 
     fun setVocalReductionPercent(percent: Int) {

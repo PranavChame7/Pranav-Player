@@ -1,3 +1,4 @@
+use crate::autotune::{AutotuneConfig, AutotuneEngine};
 use crate::fft::{FftAnalyzer, FFT_BAND_COUNT};
 use std::f32::consts::PI;
 
@@ -45,6 +46,8 @@ pub struct DspConfig {
     pub downmix_mode: DownmixMode,
     /// Mid-Side vocal attenuation amount in [0.0, 1.0].
     pub vocal_reduction: f32,
+    /// Real-time AutoTune pitch correction configuration.
+    pub autotune: AutotuneConfig,
 }
 
 impl Default for DspConfig {
@@ -56,6 +59,7 @@ impl Default for DspConfig {
             night_mode: false,
             downmix_mode: DownmixMode::Passthrough,
             vocal_reduction: 0.0,
+            autotune: AutotuneConfig::default(),
         }
     }
 }
@@ -209,6 +213,7 @@ pub struct DspEngine {
     last_rms_energy: f32,
     fft_enabled: bool,
     fft: FftAnalyzer,
+    autotune: AutotuneEngine,
 }
 
 impl DspEngine {
@@ -234,6 +239,7 @@ impl DspEngine {
             last_rms_energy: 0.0,
             fft_enabled: false,
             fft: FftAnalyzer::new(),
+            autotune: AutotuneEngine::new(sr),
         };
         engine.recompute_filters();
         engine
@@ -254,6 +260,7 @@ impl DspEngine {
         for band in &mut config.eq_bands_db {
             *band = sanitize(*band).clamp(-12.0, 12.0);
         }
+        self.autotune.configure(config.autotune);
         self.config = config;
         self.recompute_filters();
     }
@@ -284,6 +291,7 @@ impl DspEngine {
         self.drc_gain = 1.0;
         self.last_rms_energy = 0.0;
         self.fft.reset();
+        self.autotune.reset();
     }
 
     fn recompute_filters(&mut self) {
@@ -340,14 +348,21 @@ impl DspEngine {
     }
 
     #[inline(always)]
-    fn apply_mid_side_vocal_reduction(&mut self, left: f32, right: f32, amount: f32) -> [f32; 2] {
+    fn apply_mid_side_vocal_stage(&mut self, left: f32, right: f32, vocal_red: f32, autotune_on: bool) -> [f32; 2] {
         let mid = 0.5 * (left + right);
         let side = 0.5 * (left - right);
         let bass_mid = self.vocal_bass_lp_state.process(mid, &self.vocal_bass_lp_coeffs);
-        let vocal_band_mid = mid - bass_mid;
-        let attenuated_mid = bass_mid + vocal_band_mid * (1.0 - amount);
-        let side_makeup = side * (1.0 + 0.25 * amount);
-        [sanitize(attenuated_mid + side_makeup), sanitize(attenuated_mid - side_makeup)]
+        let mut vocal_band = mid - bass_mid;
+        if autotune_on {
+            vocal_band = self.autotune.process_vocal_sample(vocal_band);
+        }
+        let processed_mid = if vocal_red > 0.005 {
+            bass_mid + vocal_band * (1.0 - vocal_red)
+        } else {
+            bass_mid + vocal_band
+        };
+        let side_makeup = if vocal_red > 0.005 { side * (1.0 + 0.25 * vocal_red) } else { side };
+        [sanitize(processed_mid + side_makeup), sanitize(processed_mid - side_makeup)]
     }
 
     #[inline(always)]
@@ -399,6 +414,7 @@ impl DspEngine {
         let night_mode = self.config.night_mode;
         let boost = self.config.boost_gain;
         let vocal_red = self.config.vocal_reduction;
+        let autotune_on = self.autotune.is_active();
         let fft_active = self.fft_enabled;
 
         let mut in_frame = [0.0_f32; MAX_CHANNELS];
@@ -425,9 +441,9 @@ impl DspEngine {
                     }
                 }
                 DownmixMode::Stereo if in_ch > 2 => {
-                    let st = Self::downmix_frame_to_stereo(&in_frame, in_ch);
-                    if let Some(w0) = work_frame.first_mut() { *w0 = st[0]; }
-                    if let Some(w1) = work_frame.get_mut(1) { *w1 = st[1]; }
+                    let [st0, st1] = Self::downmix_frame_to_stereo(&in_frame, in_ch);
+                    if let Some(w0) = work_frame.first_mut() { *w0 = st0; }
+                    if let Some(w1) = work_frame.get_mut(1) { *w1 = st1; }
                 }
                 _ => {
                     for (dst, &src) in work_frame.iter_mut().take(out_ch).zip(in_frame.iter().take(out_ch)) {
@@ -436,13 +452,19 @@ impl DspEngine {
                 }
             }
 
-            // 2. Mid-Side Vocal Attenuation (Sing Mode)
-            if out_ch == 2 && vocal_red > 0.005 {
+            // 2. Mid-Side Real-Time AutoTune + Sing Mode Vocal Attenuation
+            if out_ch == 2 && (vocal_red > 0.005 || autotune_on) {
                 let l = work_frame.first().copied().unwrap_or(0.0);
                 let r = work_frame.get(1).copied().unwrap_or(0.0);
-                let processed = self.apply_mid_side_vocal_reduction(l, r, vocal_red);
-                if let Some(w0) = work_frame.first_mut() { *w0 = processed[0]; }
-                if let Some(w1) = work_frame.get_mut(1) { *w1 = processed[1]; }
+                let [p0, p1] = self.apply_mid_side_vocal_stage(l, r, vocal_red, autotune_on);
+                if let Some(w0) = work_frame.first_mut() { *w0 = p0; }
+                if let Some(w1) = work_frame.get_mut(1) { *w1 = p1; }
+            } else if out_ch == 1 && autotune_on {
+                if let Some(w0) = work_frame.first_mut() {
+                    let bass = self.vocal_bass_lp_state.process(*w0, &self.vocal_bass_lp_coeffs);
+                    let tuned = self.autotune.process_vocal_sample(*w0 - bass);
+                    *w0 = sanitize(bass + tuned);
+                }
             }
 
             // 3. 10-band Parametric EQ + Low-Shelf Bass Boost
@@ -492,6 +514,7 @@ pub const DSP_FFT_BINS: usize = FFT_BAND_COUNT;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use super::*;
+    use crate::autotune::AutotuneScale;
 
     fn encode_pcm16(samples: &[i16]) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(samples.len() * 2);
@@ -515,6 +538,7 @@ mod tests {
             night_mode: true,
             downmix_mode: DownmixMode::Stereo,
             vocal_reduction: f32::NAN,
+            autotune: AutotuneConfig { strength: f32::NAN, key_semitone: 25, scale: AutotuneScale::Major, retune_speed: f32::INFINITY },
         });
         let mut empty_out = [];
         assert_eq!(eng.process_pcm16_bytes(&[], &mut empty_out), 0);

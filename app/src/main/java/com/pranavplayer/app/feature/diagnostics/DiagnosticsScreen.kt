@@ -201,6 +201,7 @@ fun DiagnosticsScreen(onBack: () -> Unit, viewModel: DiagnosticsViewModel = hilt
                     DiagCard("Rust Core v${r.coreVersion} Self-Test") {
                         CheckRow("Audio DSP (EQ + DRC + 200% + Downmix)", r.dspOk)
                         CheckRow("Mid-Side Vocal Attenuation (Sing Mode)", r.vocalReductionOk)
+                        CheckRow("Real-Time Rust AutoTune (YIN + Pitch Shift)", r.autotuneOk)
                         CheckRow("Radix-2 FFT Spectrum Analyzer", r.fftOk)
                         CheckRow("Subtitle Engine (SRT/VTT/ASS/FPS)", r.subtitleOk)
                         CheckRow("Fuzzy Local Subtitle Matcher", r.subMatcherOk)

@@ -43,6 +43,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -79,6 +82,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -132,6 +136,8 @@ import com.pranavplayer.app.core.ui.motion.scrollReveal3D
 import com.pranavplayer.app.core.ui.shaders.liquidAuroraShader
 import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 import com.pranavplayer.app.core.ui.theme.AnimatedEqualizerBars
+import com.pranavplayer.core.nativebridge.AutotuneKey
+import com.pranavplayer.core.nativebridge.AutotuneScale
 import com.pranavplayer.core.nativebridge.EqPreset
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
@@ -446,6 +452,7 @@ fun NowPlayingScreen(
     var artFlipped by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showEqSheet by remember { mutableStateOf(false) }
+    var showAutotuneSheet by remember { mutableStateOf(false) }
     var showSpeedSleepSheet by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showVocalSlider by remember { mutableStateOf(false) }
@@ -461,6 +468,7 @@ fun NowPlayingScreen(
     BackHandler(enabled = true) {
         when {
             showQueueSheet -> showQueueSheet = false
+            showAutotuneSheet -> showAutotuneSheet = false
             showEqSheet -> showEqSheet = false
             showSpeedSleepSheet -> showSpeedSleepSheet = false
             showLyrics -> showLyrics = false
@@ -728,27 +736,14 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // Bottom Apple Music Utility Bar: Lyrics, Sing (Vocal Reduction), Rust EQ, Up Next Queue
+            // Bottom Modern Glass Utility Bar: Lyrics, AutoTune, Sing, FFT Visualizer, Rust EQ, Up Next
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { showLyrics = !showLyrics }) {
-                    Icon(Icons.Rounded.Lyrics, "Lyrics", tint = if (showLyrics) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f))
-                }
-                IconButton(onClick = { showVocalSlider = !showVocalSlider }) {
-                    Icon(Icons.Rounded.MicOff, "Sing Vocal Reduction", tint = if (state.dspSettings.vocalReductionPercent > 0 || showVocalSlider) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f))
-                }
-                IconButton(onClick = viewModel::cycleFftVisualizerMode) {
-                    Icon(
-                        Icons.Rounded.GraphicEq,
-                        "FFT Visualizer",
-                        tint = if (state.preferences.fftVisualizerMode != FftVisualizerMode.OFF) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f),
-                    )
-                }
-                IconButton(onClick = { showEqSheet = true }) {
-                    Icon(Icons.Rounded.Equalizer, "Rust DSP EQ", tint = Color.White.copy(alpha = 0.85f))
-                }
-                IconButton(onClick = { showQueueSheet = true }) {
-                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Up Next", tint = Color.White.copy(alpha = 0.85f))
-                }
+                ModernGlassIconButton(Icons.Rounded.Lyrics, "Lyrics", { showLyrics = !showLyrics }, active = showLyrics, size = 42.dp, iconSize = 19.dp)
+                ModernGlassIconButton(Icons.Rounded.AutoFixHigh, "AutoTune", { showAutotuneSheet = true }, active = state.dspSettings.isAutotuneActive, size = 42.dp, iconSize = 19.dp)
+                ModernGlassIconButton(Icons.Rounded.MicOff, "Sing Vocal Cut", { showVocalSlider = !showVocalSlider }, active = state.dspSettings.vocalReductionPercent > 0 || showVocalSlider, size = 42.dp, iconSize = 19.dp)
+                ModernGlassIconButton(Icons.Rounded.GraphicEq, "FFT Visualizer", viewModel::cycleFftVisualizerMode, active = state.preferences.fftVisualizerMode != FftVisualizerMode.OFF, size = 42.dp, iconSize = 19.dp)
+                ModernGlassIconButton(Icons.Rounded.Equalizer, "Rust DSP EQ", { showEqSheet = true }, active = !state.dspSettings.isFlatBypass, size = 42.dp, iconSize = 19.dp)
+                ModernGlassIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Up Next", { showQueueSheet = true }, size = 42.dp, iconSize = 19.dp)
             }
         }
     }
@@ -780,9 +775,117 @@ fun NowPlayingScreen(
         }
     }
 
+    if (showAutotuneSheet) {
+        val dsp = state.dspSettings
+        ModalBottomSheet(onDismissRequest = { showAutotuneSheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Rust Real-Time AutoTune", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (dsp.isAutotuneActive) "Active · ${dsp.autotuneKey.label} ${dsp.autotuneScale.label} · ${dsp.autotuneStrengthPercent}%" else "Off (0% CPU · Offload Ready)",
+                            style = TabularLabelSmall,
+                            color = if (dsp.isAutotuneActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (dsp.isAutotuneActive) {
+                        OutlinedButton(onClick = { viewModel.updateAutotune(strengthPercent = 0) }) { Text("Off") }
+                    }
+                }
+
+                Text("Quick Vocal Presets", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = !dsp.isAutotuneActive,
+                        onClick = { viewModel.updateAutotune(strengthPercent = 0) },
+                        label = { Text("Off") },
+                    )
+                    FilterChip(
+                        selected = dsp.autotuneStrengthPercent in 25..45 && dsp.autotuneRetuneSpeedPercent <= 45,
+                        onClick = { viewModel.updateAutotune(strengthPercent = 35, scale = AutotuneScale.CHROMATIC, retuneSpeedPercent = 35) },
+                        label = { Text("Natural Polish") },
+                    )
+                    FilterChip(
+                        selected = dsp.autotuneStrengthPercent in 55..75 && dsp.autotuneScale == AutotuneScale.MAJOR,
+                        onClick = { viewModel.updateAutotune(strengthPercent = 65, scale = AutotuneScale.MAJOR, retuneSpeedPercent = 68) },
+                        label = { Text("Studio Pop") },
+                    )
+                    FilterChip(
+                        selected = dsp.autotuneStrengthPercent >= 90 && dsp.autotuneRetuneSpeedPercent >= 90,
+                        onClick = { viewModel.updateAutotune(strengthPercent = 100, scale = AutotuneScale.MINOR, retuneSpeedPercent = 100) },
+                        label = { Text("Hard T-Pain") },
+                    )
+                    FilterChip(
+                        selected = dsp.autotuneScale == AutotuneScale.PENTATONIC && dsp.isAutotuneActive,
+                        onClick = { viewModel.updateAutotune(strengthPercent = 75, scale = AutotuneScale.PENTATONIC, retuneSpeedPercent = 75) },
+                        label = { Text("Pentatonic Vibe") },
+                    )
+                }
+
+                HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+
+                Text("AutoTune Strength: ${dsp.autotuneStrengthPercent}%", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
+                Slider(
+                    value = dsp.autotuneStrengthPercent.toFloat(),
+                    onValueChange = { viewModel.updateAutotune(strengthPercent = it.toInt()) },
+                    valueRange = 0f..100f,
+                )
+
+                Text(
+                    "Retune Speed: ${when { dsp.autotuneRetuneSpeedPercent >= 85 -> "Instant (Robotic)"; dsp.autotuneRetuneSpeedPercent >= 45 -> "Fast (Studio)"; else -> "Natural Glide" }} (${dsp.autotuneRetuneSpeedPercent}%)",
+                    style = TabularLabelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Slider(
+                    value = dsp.autotuneRetuneSpeedPercent.toFloat(),
+                    onValueChange = { viewModel.updateAutotune(retuneSpeedPercent = it.toInt()) },
+                    valueRange = 0f..100f,
+                )
+
+                HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+
+                Text("Musical Key", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AutotuneKey.entries.forEach { k ->
+                        FilterChip(
+                            selected = dsp.autotuneKey == k,
+                            onClick = { viewModel.updateAutotune(key = k, strengthPercent = if (dsp.autotuneStrengthPercent == 0) 65 else dsp.autotuneStrengthPercent) },
+                            label = { Text(k.label) },
+                        )
+                    }
+                }
+
+                Text("Scale", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AutotuneScale.entries.forEach { sc ->
+                        FilterChip(
+                            selected = dsp.autotuneScale == sc,
+                            onClick = { viewModel.updateAutotune(scale = sc, strengthPercent = if (dsp.autotuneStrengthPercent == 0) 65 else dsp.autotuneStrengthPercent) },
+                            label = { Text(sc.label) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (showEqSheet) {
         ModalBottomSheet(onDismissRequest = { showEqSheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text("Shared Rust Audio DSP", style = MaterialTheme.typography.titleLarge)
                 DspEqSheetContent(
                     dsp = state.dspSettings,

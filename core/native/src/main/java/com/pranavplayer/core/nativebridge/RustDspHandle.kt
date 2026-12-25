@@ -26,6 +26,10 @@ class RustDspHandle(
             nightMode = settings.nightMode,
             downmixMode = effectiveDownmix.code,
             vocalReduction = settings.clampedVocalReduction(),
+            autotuneStrength = settings.clampedAutotuneStrength(),
+            autotuneKey = settings.autotuneKey.semitone,
+            autotuneScale = settings.autotuneScale.code,
+            autotuneRetuneSpeed = settings.clampedAutotuneRetuneSpeed(),
         )
     }
 

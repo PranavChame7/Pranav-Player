@@ -9,6 +9,29 @@ enum class DownmixMode(val code: Int, val label: String) {
     MONO(2, "Mono (1.0)"),
 }
 
+enum class AutotuneKey(val semitone: Int, val label: String) {
+    C(0, "C"),
+    C_SHARP(1, "C#"),
+    D(2, "D"),
+    D_SHARP(3, "D#"),
+    E(4, "E"),
+    F(5, "F"),
+    F_SHARP(6, "F#"),
+    G(7, "G"),
+    G_SHARP(8, "G#"),
+    A(9, "A"),
+    A_SHARP(10, "A#"),
+    B(11, "B"),
+}
+
+enum class AutotuneScale(val code: Int, val label: String) {
+    CHROMATIC(0, "Chromatic"),
+    MAJOR(1, "Major"),
+    MINOR(2, "Minor"),
+    PENTATONIC(3, "Pentatonic"),
+    HARMONIC_MINOR(4, "Harmonic Minor"),
+}
+
 enum class EqPreset(val label: String, val bandsDb: List<Float>) {
     FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
     CINEMA("Cinema", listOf(4f, 3.5f, 1.5f, 0f, -1f, 0.5f, 2f, 2.5f, 3f, 2f)),
@@ -27,6 +50,10 @@ data class DspSettings(
     val nightMode: Boolean = false,
     val downmixMode: DownmixMode = DownmixMode.PASSTHROUGH,
     val vocalReductionPercent: Int = 0,
+    val autotuneStrengthPercent: Int = 0,
+    val autotuneKey: AutotuneKey = AutotuneKey.C,
+    val autotuneScale: AutotuneScale = AutotuneScale.CHROMATIC,
+    val autotuneRetuneSpeedPercent: Int = 65,
 ) {
     fun clampedBoostGain(): Float = boostPercent.coerceIn(100, 200) / 100f
     fun clampedEqArray(): FloatArray = FloatArray(10) { idx ->
@@ -34,6 +61,10 @@ data class DspSettings(
     }
     fun clampedBassBoostDb(): Float = bassBoostDb.coerceIn(0f, 12f)
     fun clampedVocalReduction(): Float = vocalReductionPercent.coerceIn(0, 100) / 100f
+    fun clampedAutotuneStrength(): Float = autotuneStrengthPercent.coerceIn(0, 100) / 100f
+    fun clampedAutotuneRetuneSpeed(): Float = autotuneRetuneSpeedPercent.coerceIn(0, 100) / 100f
+
+    val isAutotuneActive: Boolean get() = autotuneStrengthPercent > 0
 
     val isFlatBypass: Boolean
         get() = boostPercent <= 100 &&
@@ -41,6 +72,7 @@ data class DspSettings(
             !nightMode &&
             downmixMode == DownmixMode.PASSTHROUGH &&
             vocalReductionPercent == 0 &&
+            autotuneStrengthPercent == 0 &&
             eqBandsDb.all { kotlin.math.abs(it) < 0.05f }
 }
 
@@ -115,6 +147,7 @@ data class SelfTestReport(
     @SerialName("core_version") val coreVersion: String,
     @SerialName("dsp_ok") val dspOk: Boolean,
     @SerialName("vocal_reduction_ok") val vocalReductionOk: Boolean = true,
+    @SerialName("autotune_ok") val autotuneOk: Boolean = true,
     @SerialName("fft_ok") val fftOk: Boolean = true,
     @SerialName("subtitle_ok") val subtitleOk: Boolean,
     @SerialName("sub_matcher_ok") val subMatcherOk: Boolean = true,

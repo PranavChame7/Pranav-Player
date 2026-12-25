@@ -31,6 +31,10 @@ object RustVideoCore {
         nightMode: Boolean,
         downmixMode: Int,
         vocalReduction: Float,
+        autotuneStrength: Float,
+        autotuneKey: Int,
+        autotuneScale: Int,
+        autotuneRetuneSpeed: Float,
     )
     @JvmStatic external fun nativeResetDsp(handle: Long)
     @JvmStatic external fun nativeSetDspFftEnabled(handle: Long, enabled: Boolean)

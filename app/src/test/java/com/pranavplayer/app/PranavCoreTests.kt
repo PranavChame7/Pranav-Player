@@ -73,9 +73,9 @@ class PranavCoreTests {
         assertEquals(720f, clamped.x, 0.5f)
         assertEquals(-540f, clamped.y, 0.5f)
 
-        val (zoomOut, _) = VideoZoomEngine.applyPinchZoomAroundCentroid(1.0f, PanOffset2D(), 0.05f, 0f, 0f, 1200f, 540f, 1920f, 1080f, 2400f, 1080f)
+        val zoomOut = VideoZoomEngine.applyPinchZoomAroundCentroid(1.0f, PanOffset2D(), 0.05f, 0f, 0f, 1200f, 540f, 1920f, 1080f, 2400f, 1080f).zoom
         assertEquals(VideoZoomEngine.MIN_ZOOM_SCALE, zoomOut, 0.001f)
-        val (zoomIn, _) = VideoZoomEngine.applyPinchZoomAroundCentroid(2.0f, PanOffset2D(), 5.0f, 0f, 0f, 1200f, 540f, 1920f, 1080f, 2400f, 1080f)
+        val zoomIn = VideoZoomEngine.applyPinchZoomAroundCentroid(2.0f, PanOffset2D(), 5.0f, 0f, 0f, 1200f, 540f, 1920f, 1080f, 2400f, 1080f).zoom
         assertEquals(VideoZoomEngine.MAX_ZOOM_SCALE, zoomIn, 0.001f)
     }
 
@@ -115,6 +115,7 @@ class PranavCoreTests {
         assertEquals(false, defaults.exactFrameSeek)
         assertEquals(ResumeBehavior.ALWAYS_RESUME, defaults.resumeBehavior)
         assertEquals(true, defaults.smartRewindOnResume)
+        assertEquals(0, defaults.autotuneStrengthPercent)
     }
 
     @Test
