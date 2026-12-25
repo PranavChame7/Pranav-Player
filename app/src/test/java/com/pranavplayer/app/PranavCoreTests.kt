@@ -8,6 +8,8 @@ import com.pranavplayer.app.core.database.WatchLogEntity
 import com.pranavplayer.app.core.datastore.AccentPreset
 import com.pranavplayer.app.core.datastore.AspectRatioMode
 import com.pranavplayer.app.core.datastore.DecoderMode
+import com.pranavplayer.app.core.datastore.UserPreferences
+import com.pranavplayer.app.core.datastore.VideoPlaybackEngine
 import com.pranavplayer.app.core.datastore.FftVisualizerMode
 import com.pranavplayer.app.core.datastore.LaunchOrientationMode
 import com.pranavplayer.app.core.datastore.MusicQueueCheckpoint
@@ -22,11 +24,14 @@ import com.pranavplayer.app.core.ui.motion.PranavMotionConfig
 import com.pranavplayer.app.core.media.FormatUtils
 import com.pranavplayer.app.core.media.MkvClusterScanner
 import com.pranavplayer.app.core.media.SmartDecoderRouter
+import com.pranavplayer.app.core.media.VlcEngineMapper
 import com.pranavplayer.app.core.media.VideoItem
 import com.pranavplayer.app.feature.library.LibrarySorter
 import com.pranavplayer.app.feature.player.PanOffset2D
 import com.pranavplayer.app.feature.player.PlayerLaunchOrientation
 import com.pranavplayer.app.feature.player.PlayerSeekMath
+import com.pranavplayer.app.feature.player.CinemaPicturePreset
+import com.pranavplayer.app.feature.player.ColorFilterState
 import com.pranavplayer.app.feature.player.VideoZoomEngine
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -95,6 +100,43 @@ class PranavCoreTests {
         assertTrue(MkvClusterScanner.isSeekMapDegenerate(false, 7_200_000_000L, 0L, 0L))
         assertTrue(MkvClusterScanner.isSeekMapDegenerate(true, 7_200_000_000L, 0L, 0L))
         assertTrue(!MkvClusterScanner.isSeekMapDegenerate(true, 7_200_000_000L, 3_600_000_000L, 5_400_000_000L))
+    }
+
+    @Test
+    fun v53OutOfBoxDefaultsAreCleanSafeAndOptimal() {
+        val defaults = UserPreferences()
+        assertEquals(VideoPlaybackEngine.MEDIA3_RUST, defaults.videoPlaybackEngine)
+        assertEquals(VisualEffectsMode.BALANCED, defaults.visualEffectsMode)
+        assertEquals(false, defaults.gyroParallaxEnabled)
+        assertEquals(FftVisualizerMode.OFF, defaults.fftVisualizerMode)
+        assertEquals(LaunchOrientationMode.SMART_AUTO, defaults.launchOrientationMode)
+        assertEquals(DecoderMode.AUTO, defaults.defaultDecoderMode)
+        assertEquals(AspectRatioMode.FIT, defaults.defaultAspectRatio)
+        assertEquals(false, defaults.exactFrameSeek)
+        assertEquals(ResumeBehavior.ALWAYS_RESUME, defaults.resumeBehavior)
+        assertEquals(true, defaults.smartRewindOnResume)
+    }
+
+    @Test
+    fun dualEngineDefaultsToMedia3RustAndMapsVlcOptionsCleanly() {
+        assertEquals(VideoPlaybackEngine.MEDIA3_RUST, UserPreferences().videoPlaybackEngine)
+        assertEquals(2, VideoPlaybackEngine.entries.size)
+        assertEquals("SURFACE_BEST_FIT", VlcEngineMapper.aspectScaleName(AspectRatioMode.FIT))
+        assertEquals("SURFACE_FILL", VlcEngineMapper.aspectScaleName(AspectRatioMode.FILL_CROP))
+        assertEquals("SURFACE_16_9", VlcEngineMapper.aspectScaleName(AspectRatioMode.RATIO_16_9))
+        assertEquals(":start-time=125", VlcEngineMapper.startTimeOption(125_400L))
+        assertNull(VlcEngineMapper.startTimeOption(500L))
+    }
+
+    @Test
+    fun cinemaPicturePresetsAndSharpnessClarityStateWorkCorrectly() {
+        assertTrue(!ColorFilterState().isActive)
+        assertTrue(ColorFilterState(sharpness = 0.5f).isActive)
+        assertTrue(ColorFilterState(clarity = 0.4f).isActive)
+        assertEquals(5, CinemaPicturePreset.entries.size)
+        assertTrue(!CinemaPicturePreset.ORIGINAL.filter.isActive)
+        assertTrue(CinemaPicturePreset.ULTRA_SHARP.filter.sharpness > 0.5f)
+        assertTrue(CinemaPicturePreset.HDR_POP.filter.clarity > 0.5f)
     }
 
     @Test

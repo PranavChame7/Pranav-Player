@@ -20,10 +20,6 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-/**
- * Zero-allocation Canvas renderer driven by live 32-band Radix-2 FFT magnitudes from Rust `fft.rs`.
- * Renders cleanly at 120–144Hz in draw phase and consumes 0% CPU when mode == OFF.
- */
 @Composable
 fun MusicVisualizerCanvas(
     mode: FftVisualizerMode,
@@ -43,7 +39,7 @@ fun MusicVisualizerCanvas(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
-        val count = bins.size.coerceAtLeast(1)
+        val count = if (bins.isEmpty()) 32 else bins.size
         val gradient = Brush.horizontalGradient(listOf(primaryColor, secondaryColor, primaryColor))
 
         when (mode) {
@@ -52,7 +48,8 @@ fun MusicVisualizerCanvas(
                 val barW = ((w - gap * (count - 1)) / count).coerceAtLeast(2.dp.toPx())
                 val minH = 4.dp.toPx()
                 for (i in 0 until count) {
-                    val mag = if (isPlaying) bins[i].coerceIn(0f, 1f) else 0.04f
+                    val raw = bins.getOrElse(i) { 0f }
+                    val mag = if (isPlaying && raw.isFinite()) raw.coerceIn(0.04f, 1f) else 0.04f
                     val barH = (minH + (h - minH) * mag).coerceIn(minH, h)
                     val x = i * (barW + gap)
                     val top = (h - barH) * 0.5f
@@ -78,7 +75,8 @@ fun MusicVisualizerCanvas(
                 )
                 for (i in 0 until count) {
                     val angle = (2.0 * PI * i / count).toFloat()
-                    val mag = if (isPlaying) bins[i].coerceIn(0f, 1f) else 0.05f
+                    val raw = bins.getOrElse(i) { 0f }
+                    val mag = if (isPlaying && raw.isFinite()) raw.coerceIn(0.05f, 1f) else 0.05f
                     val r0 = baseR
                     val r1 = baseR + 3.dp.toPx() + maxSpike * mag
                     val start = Offset(cx + cos(angle) * r0, cy + sin(angle) * r0)
@@ -99,7 +97,8 @@ fun MusicVisualizerCanvas(
                 val upperPath = Path()
                 val lowerPath = Path()
                 for (i in 0 until count) {
-                    val mag = if (isPlaying) bins[i].coerceIn(0f, 1f) else 0.03f
+                    val raw = bins.getOrElse(i) { 0f }
+                    val mag = if (isPlaying && raw.isFinite()) raw.coerceIn(0.03f, 1f) else 0.03f
                     val x = i * stepX
                     val dy = (h * 0.44f) * mag
                     if (i == 0) {

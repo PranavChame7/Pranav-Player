@@ -1,17 +1,25 @@
-name: Build & Release Pranav Player v5.0.0
+name: Build & Release Pranav Player v5.3.0
 
 on:
   workflow_dispatch:
     inputs:
+      build_type:
+        description: "APK build variant (default: release)"
+        required: true
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
       publish_release:
-        description: "Publish signed GitHub Release"
+        description: "Publish signed GitHub Release (requires keystore secrets)"
         required: true
         default: false
         type: boolean
       release_tag:
         description: "GitHub Release tag"
         required: true
-        default: "v5.0.0"
+        default: "v5.3.0"
         type: string
   push:
     tags:
@@ -22,13 +30,13 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Rust Core + Pranav Player v5.0.0 APK
+    name: Rust Core + Pranav Player v5.3.0 APK
     runs-on: ubuntu-latest
 
     env:
       PINNED_NDK_VERSION: "27.2.12479018"
       GRADLE_VERSION: "8.11.1"
-      APP_VERSION: "5.0.0"
+      APP_VERSION: "5.3.0"
 
     steps:
       - name: Checkout repository
@@ -40,10 +48,22 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Configure Preinstalled Android SDK & Dynamically Resolve NDK r27+
+      - name: Configure Preinstalled Android SDK & Resolve NDK r27+
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER=$(command -v sdkmanager || find "${SDK_ROOT}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          SDKMANAGER=""
+          if [[ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          else
+            SDKMANAGER="$(find "${SDK_ROOT}/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          fi
+          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+            echo "ERROR: sdkmanager not found under ${SDK_ROOT}"
+            exit 1
+          fi
+
           { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
 
           INSTALL_PKGS=("platforms;android-36" "build-tools;36.0.0")
@@ -69,7 +89,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${RESOLVED_NDK}" >> "$GITHUB_ENV"
           echo "BUILD_TOOLS=${SDK_ROOT}/build-tools/36.0.0" >> "$GITHUB_ENV"
-          echo "Resolved ANDROID_NDK_HOME=${RESOLVED_NDK}"
+          echo "Resolved SDK=${SDK_ROOT} NDK=${RESOLVED_NDK}"
 
       - name: Set up Rust toolchain with clippy & Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -82,8 +102,8 @@ jobs:
         with:
           workspaces: "rust/video_core -> target"
 
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+      - name: Ensure cargo-ndk is installed
+        run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
 
       - name: Gate 1 — Rust Clippy (-D warnings) & Unit Tests
         working-directory: rust/video_core
@@ -109,7 +129,7 @@ jobs:
       - name: Gate 3 — Kotlin & Native Bridge JVM Unit Tests
         run: gradle testDebugUnitTest -PskipRustBuild=true --no-daemon
 
-      - name: Gate 4a — Decode Release Keystore (Strict Guard for Releases)
+      - name: Gate 4a — Decode Release Keystore (Safe Debug-Signing Fallback on Default Runs)
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -131,22 +151,36 @@ jobs:
             echo "signed_release=true" >> "$GITHUB_OUTPUT"
           else
             if [[ "$IS_RELEASE" == "true" ]]; then
-              echo "ERROR: Release build requested without signing secrets."
+              echo "ERROR: Release publishing requested without signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
               exit 1
             fi
             echo "signed_release=false" >> "$GITHUB_OUTPUT"
+            echo "No release keystore secrets set — using Android debug keystore fallback so APK installs cleanly."
           fi
 
-      - name: Gate 4b — Build R8-Minified arm64-v8a + Universal APKs
+      - name: Gate 4b — Build arm64-v8a + Universal APKs
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle :app:assembleRelease -PenableAbiSplits=true -PskipRustBuild=true --no-daemon
+          VARIANT="${{ github.event.inputs.build_type || 'release' }}"
+          if [[ "$VARIANT" == "debug" ]]; then
+            gradle :app:assembleDebug -PenableAbiSplits=true -PskipRustBuild=true --no-daemon
+            OUT_DIR="app/build/outputs/apk/debug"
+          else
+            gradle :app:assembleRelease -PenableAbiSplits=true -PskipRustBuild=true --no-daemon
+            OUT_DIR="app/build/outputs/apk/release"
+          fi
+
           mkdir -p dist-apks
-          ARM64_SRC=$(find app/build/outputs/apk/release -type f -name "*arm64-v8a*.apk" | head -n 1)
-          UNIV_SRC=$(find app/build/outputs/apk/release -type f -name "*universal*.apk" | head -n 1)
+          ARM64_SRC=$(find "$OUT_DIR" -type f -name "*arm64-v8a*.apk" | head -n 1 || true)
+          UNIV_SRC=$(find "$OUT_DIR" -type f -name "*universal*.apk" | head -n 1 || true)
+          if [[ -z "$ARM64_SRC" || -z "$UNIV_SRC" ]]; then
+            echo "ERROR: Expected APKs not found in $OUT_DIR"
+            find app/build/outputs/apk -type f
+            exit 1
+          fi
           cp -v "$ARM64_SRC" "dist-apks/pranav-player-v${APP_VERSION}-arm64-v8a.apk"
           cp -v "$UNIV_SRC" "dist-apks/pranav-player-v${APP_VERSION}-universal.apk"
           ls -lh dist-apks/
@@ -172,7 +206,10 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob, subprocess, sys, os
-          readelf = os.environ["ANDROID_NDK_HOME"] + "/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          readelf_candidates = glob.glob(os.environ["ANDROID_NDK_HOME"] + "/toolchains/llvm/prebuilt/*/bin/llvm-readelf")
+          if not readelf_candidates:
+              sys.exit("ERROR: llvm-readelf not found under ANDROID_NDK_HOME")
+          readelf = readelf_candidates[0]
           so_files = sorted(glob.glob("core/native/src/main/jniLibs/arm64-v8a/*.so") + glob.glob("core/native/src/main/jniLibs/x86_64/*.so"))
           if not so_files:
               sys.exit("ERROR: No 64-bit .so files found!")
@@ -208,7 +245,7 @@ jobs:
       - name: Upload APK & Checksum Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pranav-player-v5.0.0-apks
+          name: pranav-player-v5.3.0-apks
           path: dist-apks/*
           if-no-files-found: error
 

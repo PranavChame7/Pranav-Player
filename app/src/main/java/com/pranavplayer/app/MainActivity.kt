@@ -85,7 +85,7 @@ class MainActivity : FragmentActivity() {
         when (intent?.action) {
             PopupVideoService.ACTION_RESUME_FROM_POPUP -> resumePopupRequest.value = intent.extras
             ACTION_SHORTCUT_TOGGLE_MUSIC -> {
-                runCatching { startService(Intent(this, PranavPlaybackService::class.java).setAction(PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)) }
+                com.pranavplayer.app.feature.widget.WidgetStateStore.dispatchPlaybackCommand(this, PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)
             }
             ACTION_SHORTCUT_RESUME_VIDEO,
             ACTION_SHORTCUT_WATCH_LOG,

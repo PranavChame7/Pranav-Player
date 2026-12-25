@@ -17,6 +17,7 @@ room = "2.8.1"
 datastore = "1.1.4"
 media3 = "1.11.1"
 nextlib = "1.11.1-0.19.0"
+libvlc = "3.7.6"
 coil3 = "3.3.0"
 glance = "1.2.0"
 profileinstaller = "1.4.1"
@@ -77,6 +78,7 @@ media3-transformer = { group = "androidx.media3", name = "media3-transformer", v
 
 nextlib-media3ext = { group = "io.github.anilbeesetti", name = "nextlib-media3ext", version.ref = "nextlib" }
 nextlib-mediainfo = { group = "io.github.anilbeesetti", name = "nextlib-mediainfo", version.ref = "nextlib" }
+libvlc-all = { group = "org.videolan.android", name = "libvlc-all", version.ref = "libvlc" }
 
 coil3-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil3" }
 coil3-video = { group = "io.coil-kt.coil3", name = "coil-video", version.ref = "coil3" }

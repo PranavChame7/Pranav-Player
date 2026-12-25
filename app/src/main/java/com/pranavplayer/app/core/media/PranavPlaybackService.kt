@@ -105,6 +105,17 @@ class PranavPlaybackService : MediaSessionService() {
                 syncWidgetSnapshot(player)
             }
 
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (player.hasNextMediaItem()) {
+                    player.seekToNextMediaItem()
+                    player.prepare()
+                    player.play()
+                } else {
+                    player.pause()
+                    syncWidgetSnapshot(player)
+                }
+            }
+
             override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
                 // Immediately save checkpoint on transient/permanent audio focus loss
                 if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {

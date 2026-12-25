@@ -34,8 +34,8 @@ android {
         applicationId = "com.pranavplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 50
-        versionName = "5.0.0"
+        versionCode = 53
+        versionName = "5.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -86,6 +86,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = false
+            pickFirsts += listOf("**/libc++_shared.so")
         }
         resources {
             excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
@@ -161,6 +162,7 @@ dependencies {
 
     implementation(libs.nextlib.media3ext)
     implementation(libs.nextlib.mediainfo)
+    implementation(libs.libvlc.all)
 
     implementation(libs.coil3.compose)
     implementation(libs.coil3.video)

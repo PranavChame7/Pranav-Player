@@ -22,7 +22,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.palette.graphics.Palette
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
+import androidx.core.content.ContextCompat
 import com.pranavplayer.app.core.database.HiddenFolderDao
 import com.pranavplayer.app.core.database.HiddenFolderEntity
 import com.pranavplayer.app.core.database.MusicFavoriteDao
@@ -136,6 +136,8 @@ class MusicControllerViewModel @Inject constructor(
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
+    private var pendingControllerAction: ((MediaController) -> Unit)? = null
+    private var isConnectingController: Boolean = false
     private var checkpointTick = 0
 
     @Volatile
@@ -198,7 +200,8 @@ class MusicControllerViewModel @Inject constructor(
         libraryFlow,
         playbackCoreFlow,
         tuningFlow,
-    ) { hasPerm, (tracks, folders, prefs), core, tune ->
+        fftBinsFlow,
+    ) { hasPerm, (tracks, folders, prefs), core, tune, fftBins ->
         MusicPlayerUiState(
             hasPermission = hasPerm,
             preferences = prefs,
@@ -221,17 +224,22 @@ class MusicControllerViewModel @Inject constructor(
             ambientSecondary = tune.ambientSecondary,
             sleepTimerEndMs = tune.sleepEndMs,
             audioEnergy = tune.audioEnergy,
+            fftBins = fftBins,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(15_000L), MusicPlayerUiState())
 
     init {
         engineCoordinator.registerMusicTeardown {
-            val ctrl = mediaController
-            val pos = ctrl?.currentPosition?.coerceAtLeast(0L) ?: positionFlow.value
-            persistMusicCheckpoint(pos)
-            ctrl?.pause()
-            ctrl?.clearMediaItems()
-            isPlayingFlow.value = false
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                runCatching {
+                    val ctrl = mediaController?.takeIf { it.isConnected }
+                    val pos = ctrl?.currentPosition?.coerceAtLeast(0L) ?: positionFlow.value
+                    persistMusicCheckpoint(pos)
+                    ctrl?.pause()
+                    ctrl?.clearMediaItems()
+                    isPlayingFlow.value = false
+                }
+            }
         }
         restoreSavedQueueForMiniPlayer()
         connectToPlaybackService()
@@ -252,14 +260,15 @@ class MusicControllerViewModel @Inject constructor(
         // Position ticker + Sleep Timer 5s smooth fade-out + Crossfade transition
         viewModelScope.launch {
             while (true) {
-                val ctrl = mediaController
-                if (ctrl != null) {
+                val ctrl = mediaController?.takeIf { it.isConnected }
+                if (ctrl != null) runCatching {
                     val pos = ctrl.currentPosition.coerceAtLeast(0L)
                     val dur = ctrl.duration.coerceAtLeast(0L)
                     positionFlow.value = pos
                     if (dur > 0L) durationFlow.value = dur
                     val wantFft = ctrl.isPlaying && visualizerVisibleFlow.value && uiState.value.preferences.fftVisualizerMode != FftVisualizerMode.OFF
                     PranavPlaybackService.sharedAudioProcessor.setFftVisualizerActive(wantFft)
+                    if (wantFft) syncMusicOffload(dspFlow.value, forceDisableForFft = true)
                     audioEnergyFlow.value = if (ctrl.isPlaying) {
                         PranavPlaybackService.sharedAudioProcessor.latestAudioEnergy()
                     } else 0f
@@ -303,11 +312,42 @@ class MusicControllerViewModel @Inject constructor(
         }
     }
 
+    private fun withConnectedController(action: (MediaController) -> Unit) {
+        val ctrl = mediaController?.takeIf { it.isConnected }
+        if (ctrl != null) {
+            runCatching { action(ctrl) }
+        } else {
+            pendingControllerAction = action
+            connectToPlaybackService()
+        }
+    }
+
     private fun connectToPlaybackService() {
+        val existing = mediaController
+        if (existing != null && existing.isConnected) {
+            pendingControllerAction?.let { act ->
+                pendingControllerAction = null
+                runCatching { act(existing) }
+            }
+            return
+        }
+        if (isConnectingController) return
+        isConnectingController = true
+        controllerFuture?.let { runCatching { MediaController.releaseFuture(it) } }
         val token = SessionToken(context, ComponentName(context, PranavPlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        val future = MediaController.Builder(context, token)
+            .setListener(object : MediaController.Listener {
+                override fun onDisconnected(controller: MediaController) {
+                    if (mediaController === controller) {
+                        mediaController = null
+                        isPlayingFlow.value = false
+                    }
+                }
+            })
+            .buildAsync()
         controllerFuture = future
         future.addListener({
+            isConnectingController = false
             runCatching {
                 val ctrl = future.get()
                 mediaController = ctrl
@@ -333,8 +373,12 @@ class MusicControllerViewModel @Inject constructor(
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleFlow.value = shuffleModeEnabled }
                     override fun onRepeatModeChanged(repeatMode: Int) { repeatFlow.value = repeatMode }
                 })
+                pendingControllerAction?.let { act ->
+                    pendingControllerAction = null
+                    runCatching { act(ctrl) }
+                }
             }
-        }, MoreExecutors.directExecutor())
+        }, ContextCompat.getMainExecutor(context))
     }
 
     fun onPermissionChanged(granted: Boolean) {
@@ -349,10 +393,6 @@ class MusicControllerViewModel @Inject constructor(
     fun playTracks(tracks: List<MusicTrack>, startIndex: Int = 0, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
         engineCoordinator.activateMusicEngine()
-        val ctrl = mediaController ?: run {
-            connectToPlaybackService()
-            return
-        }
         val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
         val target = tracks[safeIdx]
         queueFlow.value = tracks
@@ -361,16 +401,17 @@ class MusicControllerViewModel @Inject constructor(
         loadLyricsAndAmbientColors(target)
 
         viewModelScope.launch {
-            // Smart Podcast / Long-Audio Memory (>15 min tracks resume individually!)
             val resumeMs = if (target.durationMs >= LONG_AUDIO_THRESHOLD_MS) {
                 longAudioResumeDao.getByKey(target.mediaKey)?.positionMs?.coerceIn(0L, (target.durationMs - 5_000L).coerceAtLeast(0L)) ?: 0L
             } else 0L
             val mediaItems = tracks.map(::toMediaItem)
-            ctrl.setMediaItems(mediaItems, safeIdx, resumeMs)
-            ctrl.shuffleModeEnabled = shuffle
-            ctrl.prepare()
-            ctrl.play()
-            persistMusicCheckpoint(resumeMs)
+            withConnectedController { ctrl ->
+                ctrl.setMediaItems(mediaItems, safeIdx, resumeMs)
+                ctrl.shuffleModeEnabled = shuffle
+                ctrl.prepare()
+                ctrl.play()
+                persistMusicCheckpoint(resumeMs)
+            }
         }
     }
 
@@ -443,9 +484,10 @@ class MusicControllerViewModel @Inject constructor(
         }
     }
 
-    private fun syncMusicOffload(dsp: DspSettings) {
-        val ctrl = mediaController ?: return
-        val mode = if (dsp.isFlatBypass) {
+    private fun syncMusicOffload(dsp: DspSettings, forceDisableForFft: Boolean = false) {
+        val ctrl = mediaController?.takeIf { it.isConnected } ?: return
+        val fftNeedsPcm = forceDisableForFft || (visualizerVisibleFlow.value && uiState.value.preferences.fftVisualizerMode != FftVisualizerMode.OFF)
+        val mode = if (dsp.isFlatBypass && !fftNeedsPcm) {
             TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
         } else {
             TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
@@ -466,7 +508,6 @@ class MusicControllerViewModel @Inject constructor(
 
     fun playVideoAsAudio(uri: String, title: String, startPositionMs: Long, isVaultItem: Boolean = false) {
         engineCoordinator.activateMusicEngine()
-        val ctrl = mediaController ?: return
         val syntheticTrack = MusicTrack(
             id = uri.hashCode().toLong(),
             mediaKey = uri,
@@ -486,50 +527,55 @@ class MusicControllerViewModel @Inject constructor(
         queueFlow.value = listOf(syntheticTrack)
         currentIndexFlow.value = 0
         currentTrackFlow.value = syntheticTrack
-        ctrl.setMediaItem(toMediaItem(syntheticTrack), startPositionMs.coerceAtLeast(0L))
-        ctrl.prepare()
-        ctrl.play()
-    }
-
-    fun addPlayNext(track: MusicTrack) {
-        val ctrl = mediaController ?: return
-        val cur = queueFlow.value.toMutableList()
-        val insertAt = (ctrl.currentMediaItemIndex + 1).coerceIn(0, cur.size)
-        cur.add(insertAt, track)
-        queueFlow.value = cur
-        ctrl.addMediaItem(insertAt, toMediaItem(track))
-        viewModelScope.launch { _messages.emit("Queued \"${track.title}\" next") }
-    }
-
-    fun removeQueueItem(index: Int) {
-        val ctrl = mediaController ?: return
-        val cur = queueFlow.value.toMutableList()
-        if (index !in cur.indices) return
-        cur.removeAt(index)
-        queueFlow.value = cur
-        ctrl.removeMediaItem(index)
-    }
-
-    fun moveQueueItem(from: Int, to: Int) {
-        val ctrl = mediaController ?: return
-        val cur = queueFlow.value.toMutableList()
-        if (from !in cur.indices || to !in cur.indices || from == to) return
-        val item = cur.removeAt(from)
-        cur.add(to, item)
-        queueFlow.value = cur
-        ctrl.moveMediaItem(from, to)
-    }
-
-    fun jumpToQueueIndex(index: Int) {
-        val ctrl = mediaController ?: return
-        if (index in queueFlow.value.indices) {
-            ctrl.seekTo(index, 0L)
+        withConnectedController { ctrl ->
+            ctrl.setMediaItem(toMediaItem(syntheticTrack), startPositionMs.coerceAtLeast(0L))
+            ctrl.prepare()
             ctrl.play()
         }
     }
 
+    fun addPlayNext(track: MusicTrack) {
+        withConnectedController { ctrl ->
+            val cur = queueFlow.value.toMutableList()
+            val insertAt = (ctrl.currentMediaItemIndex + 1).coerceIn(0, minOf(cur.size, ctrl.mediaItemCount))
+            cur.add(insertAt, track)
+            queueFlow.value = cur
+            ctrl.addMediaItem(insertAt, toMediaItem(track))
+            viewModelScope.launch { _messages.emit("Queued \"${track.title}\" next") }
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        val ctrl = mediaController?.takeIf { it.isConnected } ?: return
+        val cur = queueFlow.value.toMutableList()
+        if (index !in cur.indices || index >= ctrl.mediaItemCount) return
+        cur.removeAt(index)
+        queueFlow.value = cur
+        runCatching { ctrl.removeMediaItem(index) }
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        val ctrl = mediaController?.takeIf { it.isConnected } ?: return
+        val cur = queueFlow.value.toMutableList()
+        if (from !in cur.indices || to !in cur.indices || from == to || from >= ctrl.mediaItemCount || to >= ctrl.mediaItemCount) return
+        val item = cur.removeAt(from)
+        cur.add(to, item)
+        queueFlow.value = cur
+        runCatching { ctrl.moveMediaItem(from, to) }
+    }
+
+    fun jumpToQueueIndex(index: Int) {
+        val ctrl = mediaController?.takeIf { it.isConnected } ?: return
+        if (index in queueFlow.value.indices && index < ctrl.mediaItemCount) {
+            runCatching {
+                ctrl.seekTo(index, 0L)
+                ctrl.play()
+            }
+        }
+    }
+
     fun togglePlayPause() {
-        val ctrl = mediaController ?: return
+        withConnectedController { ctrl ->
         if (ctrl.mediaItemCount == 0 && queueFlow.value.isNotEmpty()) {
             val idx = currentIndexFlow.value.coerceIn(0, queueFlow.value.lastIndex)
             ctrl.setMediaItems(queueFlow.value.map(::toMediaItem), idx, positionFlow.value.coerceAtLeast(0L))
@@ -538,7 +584,7 @@ class MusicControllerViewModel @Inject constructor(
             ctrl.playbackParameters = PlaybackParameters(speedFlow.value)
             ctrl.prepare()
             ctrl.play()
-            return
+            return@withConnectedController
         }
         if (ctrl.isPlaying) {
             ctrl.pause()
@@ -546,6 +592,7 @@ class MusicControllerViewModel @Inject constructor(
         } else {
             engineCoordinator.activateMusicEngine()
             ctrl.play()
+        }
         }
     }
 
@@ -682,7 +729,7 @@ class MusicControllerViewModel @Inject constructor(
             lyricsFlow.value = parsed
 
             // 2. Extract dominant + vibrant colors for ultra-lightweight Adreno 619 ambient Canvas gradient
-            val paletteColors = runCatching {
+            val paletteColors = if (track.albumArtUri == Uri.EMPTY) (Color(0xFF1D4ED8) to Color(0xFF0F766E)) else runCatching {
                 val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, track.albumArtUri)) { dec, _, _ ->
                         dec.setTargetSize(96, 96)

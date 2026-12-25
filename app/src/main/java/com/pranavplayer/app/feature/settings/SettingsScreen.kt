@@ -88,6 +88,7 @@ import androidx.compose.material.icons.rounded.TouchApp
 import com.pranavplayer.app.core.backup.PranavBackupManager
 import com.pranavplayer.app.core.datastore.AccentPreset
 import com.pranavplayer.app.core.datastore.DecoderMode
+import com.pranavplayer.app.core.datastore.VideoPlaybackEngine
 import com.pranavplayer.app.core.datastore.FftVisualizerMode
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -177,6 +178,11 @@ class SettingsViewModel @Inject constructor(
     fun setFftVisualizerMode(m: FftVisualizerMode) = viewModelScope.launch { prefsRepo.setFftVisualizerMode(m) }
     fun setMonthlyBackupReminder(v: Boolean) = viewModelScope.launch { prefsRepo.setMonthlyBackupReminder(v) }
 
+    fun resetToDefaults() = viewModelScope.launch {
+        prefsRepo.resetPlaybackAndUiToDefaults()
+        statusFlow.value = "All settings restored to clean v5.3 defaults"
+    }
+
     fun clearCache() = viewModelScope.launch(Dispatchers.IO) {
         runCatching { SingletonImageLoader.get(context).apply { memoryCache?.clear(); diskCache?.clear() } }
         File(context.cacheDir, PranavPlayerApp.THUMBNAIL_CACHE_DIR).deleteRecursively()
@@ -199,6 +205,7 @@ class SettingsViewModel @Inject constructor(
     }
     fun setFillCutout(v: Boolean) = viewModelScope.launch { prefsRepo.setFillAroundCutout(v) }
     fun setCleanTitleMode(v: Boolean) = viewModelScope.launch { prefsRepo.setCleanTitleMode(v) }
+    fun setVideoPlaybackEngine(e: VideoPlaybackEngine) = viewModelScope.launch { prefsRepo.setVideoPlaybackEngine(e) }
     fun setDefaultDecoder(m: DecoderMode) = viewModelScope.launch { prefsRepo.setDefaultDecoder(m) }
     fun setGestureSensitivity(v: Float) = viewModelScope.launch { prefsRepo.setGestureSensitivity(v) }
     fun setDoubleTapSec(s: Int) = viewModelScope.launch { prefsRepo.setDoubleTapSeekSeconds(s) }
@@ -350,6 +357,18 @@ fun SettingsScreen(
             // 3. Video Player, Decoder & Gestures
             item(key = "video_player") {
                 SettingsCard("Video Player & MX/VLC Controls") {
+                    Text("Default Video Playback Engine", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(prefs.videoPlaybackEngine.description, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        VideoPlaybackEngine.entries.forEach { eng ->
+                            FilterChip(
+                                selected = prefs.videoPlaybackEngine == eng,
+                                onClick = { viewModel.setVideoPlaybackEngine(eng) },
+                                label = { Text(eng.label) },
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
                     Text("Launch Orientation", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(prefs.launchOrientationMode.description, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -448,6 +467,7 @@ fun SettingsScreen(
                     SettingsActionRow(Icons.Rounded.Backup, "1-Tap Quick Backup", if (prefs.lastBackupAt > 0L) "Last backed up: ${((System.currentTimeMillis() - prefs.lastBackupAt) / 86_400_000L).coerceAtLeast(0L)} day(s) ago" else "Save Watch Log, playlists & settings to Documents/PranavPlayer/", viewModel::quickBackup)
                     SettingsActionRow(Icons.Rounded.Restore, "Export / Restore Backup File", "Pick a .pranavbackup file (never includes Vault media)", { restoreBackupPicker.launch(arrayOf("*/*")) })
                     ToggleRow("Monthly Backup Reminder", "Remind when last backup is older than 30 days", prefs.monthlyBackupReminder, viewModel::setMonthlyBackupReminder)
+                    SettingsActionRow(Icons.Rounded.Refresh, "Reset All Settings to Defaults", "Restore recommended v5.3 settings (preserves Vault PIN & watch history)", viewModel::resetToDefaults)
                     SettingsActionRow(Icons.Rounded.Memory, "Rust Native Core & Offline Self-Test", "Verify DSP, FFT, Subtitle Matcher, LRC, M3U, Hasher & 0-Internet Lock", onOpenDiagnostics)
                     HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
                     Row(

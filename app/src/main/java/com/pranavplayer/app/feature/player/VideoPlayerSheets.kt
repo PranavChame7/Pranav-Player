@@ -405,7 +405,7 @@ fun ProToolsSheetContent(
         FilterChip(selected = videoRotationDeg != 0, onClick = onRotate90, leadingIcon = { Icon(Icons.Rounded.ScreenRotation, null, Modifier.size(16.dp)) }, label = { Text("Rotate ${videoRotationDeg}°") })
         FilterChip(selected = mirrorFlip, onClick = onToggleMirror, leadingIcon = { Icon(Icons.Rounded.Flip, null, Modifier.size(16.dp)) }, label = { Text("Mirror") })
         FilterChip(selected = repeatMode != 0, onClick = onCycleRepeat, leadingIcon = { Icon(Icons.Rounded.RepeatOne, null, Modifier.size(16.dp)) }, label = { Text(when (repeatMode) { 1 -> "Repeat One"; 2 -> "Repeat Folder"; else -> "Repeat Off" }) })
-        FilterChip(selected = false, onClick = onOpenColorFilters, leadingIcon = { Icon(Icons.Rounded.ColorLens, null, Modifier.size(16.dp)) }, label = { Text("Color Filters") })
+        FilterChip(selected = false, onClick = onOpenColorFilters, leadingIcon = { Icon(Icons.Rounded.ColorLens, null, Modifier.size(16.dp)) }, label = { Text("Sharpness & Picture") })
         FilterChip(selected = false, onClick = onOpenChapters, leadingIcon = { Icon(Icons.Rounded.List, null, Modifier.size(16.dp)) }, label = { Text("Chapters & Bookmarks") })
         FilterChip(selected = false, onClick = onOpenSleepTimer, leadingIcon = { Icon(Icons.Rounded.Timer, null, Modifier.size(16.dp)) }, label = { Text("Sleep Timer") })
         FilterChip(selected = false, onClick = onPlayAsAudio, leadingIcon = { Icon(Icons.Rounded.Headphones, null, Modifier.size(16.dp)) }, label = { Text("Play as Audio") })
@@ -416,9 +416,27 @@ fun ProToolsSheetContent(
     Slider(value = ultraDimAlpha, onValueChange = onUltraDimChange, valueRange = 0f..0.75f)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ColorFiltersSheetContent(state: ColorFilterState, onChange: (ColorFilterState) -> Unit) {
-    Text("Real-Time GPU Video Filters (media3-effect)", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Real-Time GPU Cinema Enhancer (0% GPU when Original)", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Quick Cinema Presets", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        CinemaPicturePreset.entries.forEach { preset ->
+            val selected = state == preset.filter
+            FilterChip(
+                selected = selected,
+                onClick = { onChange(preset.filter) },
+                label = { Text(preset.label) },
+            )
+        }
+    }
+    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+    Text("Sharpness (Detail Unsharp Mask): ${(state.sharpness * 100).toInt()}%", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
+    Slider(value = state.sharpness, onValueChange = { onChange(state.copy(sharpness = it)) }, valueRange = 0f..1.0f)
+    Text("Clarity (Local Micro-Contrast): ${(state.clarity * 100).toInt()}%", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
+    Slider(value = state.clarity, onValueChange = { onChange(state.copy(clarity = it)) }, valueRange = 0f..1.0f)
+    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
     Text("Brightness: %+.2f".format(state.brightness), style = TabularLabelSmall)
     Slider(value = state.brightness, onValueChange = { onChange(state.copy(brightness = it)) }, valueRange = -0.35f..0.35f)
     Text("Contrast: %+.2f".format(state.contrast), style = TabularLabelSmall)
@@ -427,7 +445,7 @@ fun ColorFiltersSheetContent(state: ColorFilterState, onChange: (ColorFilterStat
     Slider(value = state.saturation, onValueChange = { onChange(state.copy(saturation = it)) }, valueRange = -50f..50f)
     Text("Warm Eye-Comfort Tint: ${(state.warmTint * 100).toInt()}%", style = TabularLabelSmall)
     Slider(value = state.warmTint, onValueChange = { onChange(state.copy(warmTint = it)) }, valueRange = 0f..0.6f)
-    TextButton(onClick = { onChange(ColorFilterState()) }) { Text("Reset Filters") }
+    TextButton(onClick = { onChange(ColorFilterState()) }) { Text("Reset to Original") }
 }
 
 @Composable

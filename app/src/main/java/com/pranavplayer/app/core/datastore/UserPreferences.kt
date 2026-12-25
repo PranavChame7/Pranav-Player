@@ -81,6 +81,19 @@ enum class VideoFilter(val label: String) {
     MOVIES("Movies (>20m)"),
 }
 
+enum class VideoPlaybackEngine(val badge: String, val label: String, val description: String) {
+    MEDIA3_RUST(
+        "Media3",
+        "Media3 + Rust (Default)",
+        "Fast 30s/60s RAM cache, Rust 200% DSP, GPU Sharpness & Clarity, MX Zoom & Pop-Up Video",
+    ),
+    VLC_NATIVE(
+        "VLC C++",
+        "VLC Native C++ (libVLC 3.7)",
+        "Native C/C++ FFmpeg demuxer & decoder for instant seeking on heavy/unindexed MKV, AVI & TS",
+    ),
+}
+
 enum class DecoderMode(val badge: String, val label: String) {
     AUTO("AUTO", "Smart Auto (HW First)"),
     HW("HW", "Hardware (MediaCodec)"),
@@ -142,13 +155,13 @@ data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DEEP_OBSIDIAN,
     val dynamicColor: Boolean = false,
     val accentPreset: AccentPreset = AccentPreset.AURORA_EMBER,
-    val visualEffectsMode: VisualEffectsMode = VisualEffectsMode.ULTRA_3D,
-    val gyroParallaxEnabled: Boolean = true,
+    val visualEffectsMode: VisualEffectsMode = VisualEffectsMode.BALANCED,
+    val gyroParallaxEnabled: Boolean = false,
     val fillAroundCutout: Boolean = true,
     val cleanTitleMode: Boolean = true,
     val onboardingCompleted: Boolean = false,
     val thumbnailCacheMaxMb: Int = 200,
-    val fftVisualizerMode: FftVisualizerMode = FftVisualizerMode.AURORA_BARS,
+    val fftVisualizerMode: FftVisualizerMode = FftVisualizerMode.OFF,
     val lastBackupAt: Long = 0L,
     val monthlyBackupReminder: Boolean = true,
 
@@ -174,6 +187,7 @@ data class UserPreferences(
     val smartRewindOnResume: Boolean = true,
     val exactFrameSeek: Boolean = false,
     val skipIntroSeconds: Int = 85,
+    val videoPlaybackEngine: VideoPlaybackEngine = VideoPlaybackEngine.MEDIA3_RUST,
     val defaultDecoderMode: DecoderMode = DecoderMode.AUTO,
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val gestureSensitivity: Float = 1.0f,

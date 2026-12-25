@@ -910,3 +910,126 @@ fun ZoomMagneticPill(
         }
     }
 }
+
+
+/**
+ * Modern Frosted Glass Circular Icon Button with spring press squish, specular rim border,
+ * and active accent glow — used across Video Player HUD & Music Now Playing.
+ */
+@Composable
+fun ModernGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    size: Dp = 44.dp,
+    iconSize: Dp = 22.dp,
+    activeTint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val scale = remember { Animatable(1f) }
+    val colors = LocalPranavColors.current
+    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else Color(0x8810141E)
+    val rimBrush = if (active) {
+        Brush.verticalGradient(listOf(activeTint.copy(alpha = 0.85f), activeTint.copy(alpha = 0.25f)))
+    } else {
+        colors.glassHighlightBorder
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(1.dp, rimBrush, CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        scope.launch { scale.animateTo(0.89f, PranavMotion.spatialSnappy()) }
+                        val released = tryAwaitRelease()
+                        scope.launch { scale.animateTo(1f, PranavMotion.spatialBouncy()) }
+                        if (released) {
+                            PranavHaptics.lightTap(view)
+                            onClick()
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (active) activeTint else Color.White,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+/**
+ * Modern Frosted Glass Pill Action Button with optional leading icon, specular highlight border,
+ * and tactile spring press physics.
+ */
+@Composable
+fun ModernGlassPillButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    active: Boolean = false,
+    activeTint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val scale = remember { Animatable(1f) }
+    val colors = LocalPranavColors.current
+    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else Color(0x8810141E)
+    val rimBrush = if (active) {
+        Brush.horizontalGradient(listOf(activeTint.copy(alpha = 0.90f), colors.accentViolet.copy(alpha = 0.55f)))
+    } else {
+        colors.glassHighlightBorder
+    }
+
+    Row(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgColor)
+            .border(1.dp, rimBrush, RoundedCornerShape(16.dp))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        scope.launch { scale.animateTo(0.92f, PranavMotion.spatialSnappy()) }
+                        val released = tryAwaitRelease()
+                        scope.launch { scale.animateTo(1f, PranavMotion.spatialBouncy()) }
+                        if (released) {
+                            PranavHaptics.lightTap(view)
+                            onClick()
+                        }
+                    },
+                )
+            }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) activeTint else Color.White.copy(alpha = 0.92f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) Color.White else Color.White.copy(alpha = 0.94f),
+            maxLines = 1,
+        )
+    }
+}

@@ -42,3 +42,8 @@
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class com.pranavplayer.** { *; }
 -dontwarn androidx.room.paging.**
+
+# Preserve native C++ LibVLC 3.7.6 JNI bindings, video layouts & callbacks
+-keep class org.videolan.libvlc.** { *; }
+-keepclassmembers class org.videolan.libvlc.** { *; }
+-dontwarn org.videolan.libvlc.**

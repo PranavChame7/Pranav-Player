@@ -186,7 +186,7 @@ fun DiagnosticsScreen(onBack: () -> Unit, viewModel: DiagnosticsViewModel = hilt
             DiagCard("Runtime & Engine Isolation") {
                 KvRow("OS", state.androidVersion)
                 KvRow("Primary ABI", state.abi)
-                KvRow("Media3", state.media3Version)
+                KvRow("Video Engines", "Media3 ${state.media3Version} + libVLC 3.7.6")
                 KvRow("Active Engine", state.activeEngine.name)
                 KvRow("JVM Heap Used", "${state.usedHeapMb} MB")
                 KvRow("ELF Page Alignment", "16 KB (0x4000)")

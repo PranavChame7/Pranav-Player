@@ -49,12 +49,12 @@ class UserPreferencesRepository @Inject constructor(
                 dynamicColor = p[K.DYNAMIC_COLOR] ?: false,
                 accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.AURORA_EMBER),
                 visualEffectsMode = enumOr(p[K.VISUAL_EFFECTS], VisualEffectsMode.ULTRA_3D),
-                gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: true,
+                gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: false,
                 fillAroundCutout = p[K.FILL_CUTOUT] ?: true,
                 cleanTitleMode = p[K.CLEAN_TITLE] ?: true,
                 onboardingCompleted = p[K.ONBOARDING_DONE] ?: false,
                 thumbnailCacheMaxMb = p[K.THUMB_CACHE_MB] ?: 200,
-                fftVisualizerMode = enumOr(p[K.FFT_VISUALIZER_MODE], FftVisualizerMode.AURORA_BARS),
+                fftVisualizerMode = enumOr(p[K.FFT_VISUALIZER_MODE], FftVisualizerMode.OFF),
                 lastBackupAt = p[K.LAST_BACKUP_AT] ?: 0L,
                 monthlyBackupReminder = p[K.MONTHLY_BACKUP_REMINDER] ?: true,
                 folderViewMode = enumOr(p[K.FOLDER_VIEW], FolderViewMode.FLAT),
@@ -77,6 +77,7 @@ class UserPreferencesRepository @Inject constructor(
                 smartRewindOnResume = p[K.SMART_REWIND] ?: true,
                 exactFrameSeek = p[K.EXACT_FRAME_SEEK] ?: false,
                 skipIntroSeconds = p[K.SKIP_INTRO_SEC] ?: 85,
+                videoPlaybackEngine = enumOr(p[K.VIDEO_ENGINE], VideoPlaybackEngine.MEDIA3_RUST),
                 defaultDecoderMode = enumOr(p[K.DECODER], DecoderMode.AUTO),
                 defaultAspectRatio = enumOr(p[K.ASPECT], AspectRatioMode.FIT),
                 gestureSensitivity = p[K.GESTURE_SENS] ?: 1.0f,
@@ -104,6 +105,21 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun loadMusicQueueCheckpoint(): MusicQueueCheckpoint? {
         val raw = dataStore.data.catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }.first()[K.MUSIC_QUEUE_CHECKPOINT].orEmpty()
         return if (raw.isBlank()) null else runCatching { json.decodeFromString<MusicQueueCheckpoint>(raw) }.getOrNull()
+    }
+
+    /** Restores all UI, playback engine, gesture, and DSP preferences to clean v5.3 defaults (preserves Vault PIN & queue). */
+    suspend fun resetPlaybackAndUiToDefaults() {
+        dataStore.edit { prefs ->
+            val pinHash = prefs[K.VAULT_PIN_HASH]
+            val pinSalt = prefs[K.VAULT_PIN_SALT]
+            val queueCp = prefs[K.MUSIC_QUEUE_CHECKPOINT]
+            val onboarded = prefs[K.ONBOARDING_DONE]
+            prefs.clear()
+            if (!pinHash.isNullOrBlank()) prefs[K.VAULT_PIN_HASH] = pinHash
+            if (!pinSalt.isNullOrBlank()) prefs[K.VAULT_PIN_SALT] = pinSalt
+            if (!queueCp.isNullOrBlank()) prefs[K.MUSIC_QUEUE_CHECKPOINT] = queueCp
+            if (onboarded != null) prefs[K.ONBOARDING_DONE] = onboarded
+        }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) { dataStore.edit { it[K.THEME] = mode.name } }
@@ -164,6 +180,7 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setVaultBiometric(enabled: Boolean) { dataStore.edit { it[K.VAULT_BIO] = enabled } }
     suspend fun setVaultStealthMode(enabled: Boolean) { dataStore.edit { it[K.VAULT_STEALTH] = enabled } }
     suspend fun setVaultSecretGesture(g: VaultSecretGesture) { dataStore.edit { it[K.VAULT_GESTURE] = g.name } }
+    suspend fun setVideoPlaybackEngine(engine: VideoPlaybackEngine) { dataStore.edit { it[K.VIDEO_ENGINE] = engine.name } }
     suspend fun setDefaultDecoder(mode: DecoderMode) { dataStore.edit { it[K.DECODER] = mode.name } }
     suspend fun setDefaultAspectRatio(mode: AspectRatioMode) { dataStore.edit { it[K.ASPECT] = mode.name } }
     suspend fun setGestureSensitivity(v: Float) { dataStore.edit { it[K.GESTURE_SENS] = v.coerceIn(0.5f, 2.0f) } }
@@ -223,6 +240,7 @@ class UserPreferencesRepository @Inject constructor(
         val SMART_REWIND = booleanPreferencesKey("smart_rewind_2s")
         val EXACT_FRAME_SEEK = booleanPreferencesKey("exact_frame_seek")
         val SKIP_INTRO_SEC = intPreferencesKey("skip_intro_sec")
+        val VIDEO_ENGINE = stringPreferencesKey("video_playback_engine")
         val DECODER = stringPreferencesKey("decoder_mode")
         val ASPECT = stringPreferencesKey("aspect_ratio")
         val GESTURE_SENS = floatPreferencesKey("gesture_sens")

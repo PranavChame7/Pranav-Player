@@ -14,6 +14,7 @@ import com.pranavplayer.app.core.database.WatchLogDao
 import com.pranavplayer.app.core.database.WatchLogEntity
 import com.pranavplayer.app.core.datastore.AspectRatioMode
 import com.pranavplayer.app.core.datastore.DecoderMode
+import com.pranavplayer.app.core.datastore.VideoPlaybackEngine
 import com.pranavplayer.app.core.datastore.SubtitleAppearance
 import com.pranavplayer.app.core.datastore.UserPreferences
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
@@ -21,6 +22,7 @@ import com.pranavplayer.app.core.media.BluetoothAudioMonitor
 import com.pranavplayer.app.core.media.ChapterMarker
 import com.pranavplayer.app.core.media.MediaInfoExtractor
 import com.pranavplayer.app.core.media.SharedVideoSessionManager
+import com.pranavplayer.app.core.media.VlcNativeSessionManager
 import com.pranavplayer.app.core.media.ThumbnailManager
 import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.EqPreset
@@ -41,14 +43,25 @@ import kotlinx.coroutines.launch
 import java.io.File
 import javax.inject.Inject
 
+enum class CinemaPicturePreset(val label: String, val filter: ColorFilterState) {
+    ORIGINAL("Original", ColorFilterState()),
+    ULTRA_SHARP("Ultra Sharp", ColorFilterState(sharpness = 0.65f, clarity = 0.45f, contrast = 0.08f)),
+    CINEMA_VIVID("Cinema Vivid", ColorFilterState(sharpness = 0.45f, clarity = 0.50f, contrast = 0.14f, saturation = 14f)),
+    HDR_POP("HDR Pop", ColorFilterState(sharpness = 0.55f, clarity = 0.70f, brightness = 0.04f, contrast = 0.18f, saturation = 18f)),
+    NIGHT_EYECARE("Night Eye-Care", ColorFilterState(sharpness = 0.25f, clarity = 0.20f, brightness = -0.06f, warmTint = 0.35f)),
+}
+
 @Immutable
 data class ColorFilterState(
+    val sharpness: Float = 0f,
+    val clarity: Float = 0f,
     val brightness: Float = 0f,
     val contrast: Float = 0f,
     val saturation: Float = 0f,
     val warmTint: Float = 0f,
 ) {
-    val isActive: Boolean get() = brightness != 0f || contrast != 0f || saturation != 0f || warmTint > 0.01f
+    val isActive: Boolean
+        get() = sharpness > 0.01f || clarity > 0.01f || brightness != 0f || contrast != 0f || saturation != 0f || warmTint > 0.01f
 }
 
 @Immutable
@@ -71,6 +84,7 @@ class VideoPlayerViewModel @Inject constructor(
     private val mediaInfoExtractor: MediaInfoExtractor,
     private val bluetoothAudioMonitor: BluetoothAudioMonitor,
     val sessionManager: SharedVideoSessionManager,
+    val vlcSessionManager: VlcNativeSessionManager,
     private val thumbnailManager: ThumbnailManager,
 ) : ViewModel() {
 
@@ -353,6 +367,10 @@ class VideoPlayerViewModel @Inject constructor(
                 kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("Could not load matched subtitle") }
             }
         }
+    }
+
+    fun saveVideoPlaybackEngine(engine: VideoPlaybackEngine) {
+        viewModelScope.launch { prefsRepo.setVideoPlaybackEngine(engine) }
     }
 
     fun saveBluetoothDelay(delayMs: Long) {

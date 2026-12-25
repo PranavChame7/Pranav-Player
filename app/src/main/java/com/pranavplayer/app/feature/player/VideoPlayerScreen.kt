@@ -57,6 +57,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -148,6 +150,8 @@ import com.pranavplayer.app.core.datastore.AspectRatioMode
 import com.pranavplayer.app.core.datastore.DecoderMode
 import com.pranavplayer.app.core.datastore.ResumeBehavior
 import com.pranavplayer.app.core.datastore.SubtitleAppearance
+import com.pranavplayer.app.core.datastore.VideoPlaybackEngine
+import org.videolan.libvlc.util.VLCVideoLayout
 import com.pranavplayer.app.core.media.ActiveVideoSessionMeta
 import com.pranavplayer.app.core.media.FormatUtils
 import com.pranavplayer.app.core.media.PopupVideoService
@@ -156,6 +160,8 @@ import com.pranavplayer.app.core.ui.components.DoubleTapArcRipple
 import com.pranavplayer.app.core.ui.components.FastForwardDropPill
 import com.pranavplayer.app.core.ui.components.GlowingVideoSeekbar
 import com.pranavplayer.app.core.ui.components.LiquidLevelCapsule
+import com.pranavplayer.app.core.ui.components.ModernGlassIconButton
+import com.pranavplayer.app.core.ui.components.ModernGlassPillButton
 import com.pranavplayer.app.core.ui.components.MorphingPlayPauseButton
 import com.pranavplayer.app.core.ui.motion.PranavHaptics
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
@@ -215,6 +221,9 @@ fun VideoPlayerScreen(
     val primaryExtSub by viewModel.primaryExternalSub.collectAsStateWithLifecycle()
     val secondaryExtSub by viewModel.secondaryExternalSub.collectAsStateWithLifecycle()
     val scrubPreviewBitmap by viewModel.scrubPreviewBitmap.collectAsStateWithLifecycle()
+    val vlcSnap by viewModel.vlcSessionManager.snapshot.collectAsStateWithLifecycle()
+    var activeEngine by remember(mediaUri) { mutableStateOf(prefs.videoPlaybackEngine) }
+    val isVlcEngine = activeEngine == VideoPlaybackEngine.VLC_NATIVE
 
     var decoderMode by remember(mediaUri) { mutableStateOf(prefs.defaultDecoderMode) }
     var hadColorFiltersActive by remember(mediaUri) { mutableStateOf(false) }
@@ -294,7 +303,7 @@ fun VideoPlayerScreen(
     var eqPreset by remember { mutableStateOf(prefs.eqPreset) }
 
     val pickPrimarySub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) viewModel.loadExternalSubtitleFromUri(uri, isSecondary = false, delayMs = subtitleDelayMs)
+        if (uri != null) { if (isVlcEngine) viewModel.vlcSessionManager.addExternalSubtitle(uri); viewModel.loadExternalSubtitleFromUri(uri, isSecondary = false, delayMs = subtitleDelayMs) }
     }
     val pickSecondarySub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.loadExternalSubtitleFromUri(uri, isSecondary = true, delayMs = subtitleDelayMs)
@@ -311,24 +320,67 @@ fun VideoPlayerScreen(
         }
     }
 
-    val (player, reusedFromPopup) = remember(mediaUri, engineRebuildToken) {
-        val meta = ActiveVideoSessionMeta(
-            mediaUri = mediaUri, mediaTitle = mediaTitle, rawFileName = rawFileName, mediaKey = mediaKey,
-            absolutePath = absolutePath, showName = showName, fallbackDurationMs = fallbackDurationMs,
-            fileSizeBytes = fallbackFileSizeBytes, isVaultItem = isVaultItem, decoderMode = decoderMode,
-            siblingUris = siblingUris, siblingIndex = siblingIndex,
-        )
-        viewModel.sessionManager.acquireOrCreatePlayer(
-            meta = meta, initialDsp = dspSettings, initialAudioDelayMs = audioDelayMs,
-            exactFrameSeek = prefs.exactFrameSeek, forceRecreate = engineRebuildToken > 0,
-        )
+    val playerPair = remember(mediaUri, engineRebuildToken, activeEngine) {
+        if (activeEngine == VideoPlaybackEngine.VLC_NATIVE) {
+            viewModel.sessionManager.forceReleaseAll()
+            null to false
+        } else {
+            viewModel.vlcSessionManager.release()
+            val meta = ActiveVideoSessionMeta(
+                mediaUri = mediaUri, mediaTitle = mediaTitle, rawFileName = rawFileName, mediaKey = mediaKey,
+                absolutePath = absolutePath, showName = showName, fallbackDurationMs = fallbackDurationMs,
+                fileSizeBytes = fallbackFileSizeBytes, isVaultItem = isVaultItem, decoderMode = decoderMode,
+                siblingUris = siblingUris, siblingIndex = siblingIndex,
+            )
+            viewModel.sessionManager.acquireOrCreatePlayer(
+                meta = meta, initialDsp = dspSettings, initialAudioDelayMs = audioDelayMs,
+                exactFrameSeek = prefs.exactFrameSeek, forceRecreate = engineRebuildToken > 0,
+            )
+        }
+    }
+    val player = playerPair.first
+    val reusedFromPopup = playerPair.second
+
+    fun enginePositionNow(): Long = if (isVlcEngine) {
+        viewModel.vlcSessionManager.currentPositionMs().takeIf { it > 0L } ?: lastValidPositionMs
+    } else {
+        player?.currentPosition?.takeIf { it > 0L } ?: lastValidPositionMs
     }
 
-    fun safeDurationNow(): Long = PlayerSeekMath.resolveSafeDuration(player.duration, durationMs.coerceAtLeast(fallbackDurationMs))
+    fun engineIsPlayingNow(): Boolean = if (isVlcEngine) vlcSnap.isPlaying else (player?.isPlaying == true)
+
+    fun enginePlay() {
+        if (isVlcEngine) viewModel.vlcSessionManager.play() else player?.play()
+    }
+
+    fun enginePause() {
+        if (isVlcEngine) viewModel.vlcSessionManager.pause() else player?.pause()
+    }
+
+    fun engineTogglePlayPause() {
+        if (isVlcEngine) viewModel.vlcSessionManager.togglePlayPause() else player?.let { if (it.isPlaying) it.pause() else it.play() }
+    }
+
+    fun engineSeekTo(targetMs: Long) {
+        val safeTarget = targetMs.coerceAtLeast(0L)
+        lastValidPositionMs = safeTarget
+        currentPosMs = safeTarget
+        seekInFlightDeadlineMs = System.currentTimeMillis() + 1_200L
+        if (isVlcEngine) viewModel.vlcSessionManager.seekTo(safeTarget) else player?.seekTo(safeTarget)
+    }
+
+    fun engineSetSpeed(speed: Float) {
+        if (isVlcEngine) viewModel.vlcSessionManager.setPlaybackSpeed(speed) else player?.playbackParameters = PlaybackParameters(speed)
+    }
+
+    fun safeDurationNow(): Long {
+        val raw = if (isVlcEngine) viewModel.vlcSessionManager.currentDurationMs() else (player?.duration ?: 0L)
+        return PlayerSeekMath.resolveSafeDuration(raw, durationMs.coerceAtLeast(fallbackDurationMs))
+    }
 
     fun persistNow() {
         val dur = safeDurationNow()
-        val pos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs
+        val pos = enginePositionNow()
         viewModel.persistProgressAndWatchLog(
             mediaKey = mediaKey, uri = mediaUri, rawTitle = rawFileName, isVaultItem = isVaultItem,
             positionMs = pos, durationMs = dur, audioDelayMs = perVideoBaseAudioDelayMs, subtitleDelayMs = subtitleDelayMs,
@@ -373,20 +425,44 @@ fun VideoPlayerScreen(
         if (initialWidth > 0 && initialHeight > 0) applySmartOrientationIfNeeded(initialWidth, initialHeight, fallbackDurationMs)
     }
 
-    fun switchDecoderPreservingPosition(nextDecoder: DecoderMode, toastTitle: String? = null, toastSub: String? = null) {
-        if (nextDecoder == decoderMode) return
-        val anchorPos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs
+    fun switchVideoEngine(nextEngine: VideoPlaybackEngine, persistPreference: Boolean = false) {
+        if (nextEngine == activeEngine) return
+        val anchorPos = enginePositionNow()
         lastValidPositionMs = anchorPos
         currentPosMs = anchorPos
         seekInFlightDeadlineMs = System.currentTimeMillis() + 2_500L
-        textureViewRef?.let { player.clearVideoTextureView(it) }
-        decoderMode = nextDecoder
+        if (isVlcEngine) {
+            viewModel.vlcSessionManager.release()
+        } else {
+            textureViewRef?.let { player?.clearVideoTextureView(it) }
+        }
+        activeEngine = nextEngine
         textureGeneration += 1
         engineRebuildToken += 1
+        if (persistPreference) viewModel.saveVideoPlaybackEngine(nextEngine)
+        hudText = "Engine: ${nextEngine.badge}"
+        hudSubtext = if (nextEngine == VideoPlaybackEngine.VLC_NATIVE) "Native C++ libVLC 3.7.6" else "Media3 + Rust + GPU Enhancer"
+    }
+
+    fun switchDecoderPreservingPosition(nextDecoder: DecoderMode, toastTitle: String? = null, toastSub: String? = null) {
+        if (nextDecoder == decoderMode) return
+        val anchorPos = enginePositionNow()
+        lastValidPositionMs = anchorPos
+        currentPosMs = anchorPos
+        seekInFlightDeadlineMs = System.currentTimeMillis() + 2_500L
+        if (isVlcEngine) {
+            decoderMode = nextDecoder
+            engineRebuildToken += 1
+        } else {
+            textureViewRef?.let { player?.clearVideoTextureView(it) }
+            decoderMode = nextDecoder
+            textureGeneration += 1
+            engineRebuildToken += 1
+        }
         if (toastTitle != null) { hudText = toastTitle; hudSubtext = toastSub }
     }
 
-    LaunchedEffect(player, prefs.exactFrameSeek) { viewModel.sessionManager.applySeekParameters(player, prefs.exactFrameSeek) }
+    LaunchedEffect(player, prefs.exactFrameSeek) { player?.let { viewModel.sessionManager.applySeekParameters(it, prefs.exactFrameSeek) } }
 
     DisposableEffect(activity, componentActivity, isVaultItem, prefs.autoEnterPip) {
         val window = activity?.window
@@ -401,7 +477,7 @@ fun VideoPlayerScreen(
             }
         }
         val userLeaveHintListener = Runnable {
-            if (prefs.autoEnterPip && player.isPlaying && !isVaultItem && !handingOffToPopup) enterPipMode(activity, videoWidth, videoHeight)
+            if (prefs.autoEnterPip && engineIsPlayingNow() && !isVaultItem && !handingOffToPopup) enterPipMode(activity, videoWidth, videoHeight)
         }
         componentActivity?.addOnUserLeaveHintListener(userLeaveHintListener)
         onDispose {
@@ -416,27 +492,31 @@ fun VideoPlayerScreen(
     }
 
     LaunchedEffect(player, colorFilters) {
+        val exo = player ?: return@LaunchedEffect
         if (!colorFilters.isActive) {
             if (hadColorFiltersActive) {
                 hadColorFiltersActive = false
-                runCatching { player.setVideoEffects(emptyList()) }
+                runCatching { exo.setVideoEffects(emptyList()) }
             }
             return@LaunchedEffect
         }
         hadColorFiltersActive = true
         val effects = buildList<Effect> {
+            if (colorFilters.sharpness > 0.01f || colorFilters.clarity > 0.01f) {
+                add(CinemaEnhanceEffect(colorFilters.sharpness, colorFilters.clarity))
+            }
             if (colorFilters.brightness != 0f) add(Brightness(colorFilters.brightness))
             if (colorFilters.contrast != 0f) add(Contrast(colorFilters.contrast))
             if (colorFilters.saturation != 0f) add(HslAdjustment.Builder().adjustSaturation(colorFilters.saturation).build())
             if (colorFilters.warmTint > 0.01f) add(RgbAdjustment.Builder().setRedScale(1f + colorFilters.warmTint * 0.12f).setGreenScale(1f - colorFilters.warmTint * 0.04f).setBlueScale(1f - colorFilters.warmTint * 0.30f).build())
         }
-        runCatching { player.setVideoEffects(effects) }
+        runCatching { exo.setVideoEffects(effects) }
     }
 
     LaunchedEffect(mediaUri) {
         val saved = viewModel.loadSavedState(mediaKey)
         savedExtSubUriForPostFrame = saved?.externalSubtitleUri
-        if (reusedFromPopup) {
+        if (reusedFromPopup && player != null) {
             val pos = player.currentPosition.coerceAtLeast(0L)
             lastValidPositionMs = pos; currentPosMs = pos
             durationMs = PlayerSeekMath.resolveSafeDuration(player.duration, fallbackDurationMs)
@@ -453,15 +533,8 @@ fun VideoPlayerScreen(
             playbackSpeed = saved.playbackSpeed.coerceIn(0.25f, 4.0f)
             zoomScale = saved.zoomScale.coerceIn(VideoZoomEngine.MIN_ZOOM_SCALE, VideoZoomEngine.MAX_ZOOM_SCALE).let { if (abs(it - 1.0f) < 0.05f) 1.0f else it }
             saved.aspectRatioMode?.let { runCatching { aspectRatioMode = AspectRatioMode.valueOf(it) } }
-            player.playbackParameters = PlaybackParameters(playbackSpeed)
         }
         preferredAudioLang = targetAudioLang; preferredSubLang = targetSubLang
-        if (!targetAudioLang.isNullOrBlank() || !targetSubLang.isNullOrBlank()) {
-            val tb = player.trackSelectionParameters.buildUpon()
-            targetAudioLang?.let { tb.setPreferredAudioLanguage(it) }
-            targetSubLang?.let { tb.setPreferredTextLanguage(it) }
-            player.trackSelectionParameters = tb.build()
-        }
         val savedPos = saved?.takeIf { !it.isWatched }?.positionMs ?: 0L
         val rewindMs = if (prefs.smartRewindOnResume && savedPos > 3_000L) 2_000L else 0L
         val resumeMs = when {
@@ -469,21 +542,106 @@ fun VideoPlayerScreen(
             prefs.resumeBehavior == ResumeBehavior.ASK_BEFORE_RESUMING && savedPos > 5_000L -> { askResumePromptMs = (savedPos - rewindMs).coerceAtLeast(0L); 0L }
             else -> (savedPos - rewindMs).coerceAtLeast(0L)
         }
-        viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(audioDelayMs)
         lastValidPositionMs = resumeMs; currentPosMs = resumeMs
         if (resumeMs > 0L) seekInFlightDeadlineMs = System.currentTimeMillis() + 2_000L
-        player.setMediaItem(MediaItem.fromUri(viewModel.sessionManager.resolvePlayableUri(mediaUri, absolutePath)), resumeMs)
-        player.prepare()
-        player.playWhenReady = true
+
+        if (activeEngine == VideoPlaybackEngine.VLC_NATIVE) {
+            viewModel.vlcSessionManager.start(
+                mediaUri = mediaUri,
+                absolutePath = absolutePath,
+                resumeMs = resumeMs,
+                decoderMode = decoderMode,
+                playbackSpeed = playbackSpeed,
+                audioDelayMs = audioDelayMs,
+                subtitleDelayMs = subtitleDelayMs,
+                dspSettings = dspSettings,
+                aspectRatioMode = aspectRatioMode,
+            )
+            firstFrameRendered = true
+        } else if (player != null) {
+            engineSetSpeed(playbackSpeed)
+            if (!targetAudioLang.isNullOrBlank() || !targetSubLang.isNullOrBlank()) {
+                val tb = player.trackSelectionParameters.buildUpon()
+                targetAudioLang?.let { tb.setPreferredAudioLanguage(it) }
+                targetSubLang?.let { tb.setPreferredTextLanguage(it) }
+                player.trackSelectionParameters = tb.build()
+            }
+            viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(audioDelayMs)
+            player.setMediaItem(MediaItem.fromUri(viewModel.sessionManager.resolvePlayableUri(mediaUri, absolutePath)), resumeMs)
+            player.prepare()
+            player.playWhenReady = true
+        }
     }
 
     LaunchedEffect(engineRebuildToken) {
         if (engineRebuildToken <= 0) return@LaunchedEffect
         val restorePos = lastValidPositionMs.coerceAtLeast(0L)
         if (restorePos > 0L) seekInFlightDeadlineMs = System.currentTimeMillis() + 2_500L
-        player.playbackParameters = PlaybackParameters(playbackSpeed)
-        player.setMediaItem(MediaItem.fromUri(viewModel.sessionManager.resolvePlayableUri(mediaUri, absolutePath)), restorePos)
-        player.prepare(); player.playWhenReady = true
+        if (activeEngine == VideoPlaybackEngine.VLC_NATIVE) {
+            viewModel.vlcSessionManager.start(
+                mediaUri = mediaUri,
+                absolutePath = absolutePath,
+                resumeMs = restorePos,
+                decoderMode = decoderMode,
+                playbackSpeed = playbackSpeed,
+                audioDelayMs = audioDelayMs,
+                subtitleDelayMs = subtitleDelayMs,
+                dspSettings = dspSettings,
+                aspectRatioMode = aspectRatioMode,
+            )
+            firstFrameRendered = true
+        } else if (player != null) {
+            engineSetSpeed(playbackSpeed)
+            viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(audioDelayMs)
+            player.setMediaItem(MediaItem.fromUri(viewModel.sessionManager.resolvePlayableUri(mediaUri, absolutePath)), restorePos)
+            player.prepare()
+            player.playWhenReady = true
+        }
+    }
+
+    LaunchedEffect(isVlcEngine, vlcSnap) {
+        if (!isVlcEngine) return@LaunchedEffect
+        isPlaying = vlcSnap.isPlaying
+        isBuffering = vlcSnap.isBuffering
+        if (vlcSnap.isPlaying) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        if (!isScrubbing && pendingDoubleTapTargetMs == null && vlcSnap.positionMs > 0L) {
+            currentPosMs = vlcSnap.positionMs
+            lastValidPositionMs = vlcSnap.positionMs
+        }
+        if (vlcSnap.durationMs > 0L) durationMs = vlcSnap.durationMs
+        if (vlcSnap.videoWidth > 0 && vlcSnap.videoHeight > 0) {
+            videoWidth = vlcSnap.videoWidth
+            videoHeight = vlcSnap.videoHeight
+            applySmartOrientationIfNeeded(vlcSnap.videoWidth, vlcSnap.videoHeight, safeDurationNow())
+        }
+        embeddedAudioTracks = vlcSnap.audioTracks.map { t -> EmbeddedTrackOption(0, t.id, t.name, null, t.selected) }
+        embeddedSubTracks = vlcSnap.subtitleTracks.map { t -> EmbeddedTrackOption(0, t.id, t.name, null, t.selected) }
+        vlcSnap.errorMessage?.let { msg -> hudText = "VLC Engine Error"; hudSubtext = msg }
+        if (vlcSnap.ended) {
+            persistNow()
+            when {
+                repeatMode == 1 -> { engineSeekTo(0L); enginePlay() }
+                hasNextVideo && prefs.autoPlayNext && onPlayNextVideo != null && !autoPlayDismissed -> autoPlayCountdown = 5
+            }
+        }
+    }
+
+    DisposableEffect(isVlcEngine, lifecycleOwner) {
+        if (!isVlcEngine) return@DisposableEffect onDispose {}
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true) {
+                persistNow()
+                viewModel.vlcSessionManager.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            persistNow()
+            viewModel.vlcSessionManager.release()
+        }
     }
 
     LaunchedEffect(firstFrameRendered, mediaUri) {
@@ -491,6 +649,7 @@ fun VideoPlayerScreen(
     }
 
     DisposableEffect(player) {
+        val exo = player ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() { firstFrameRendered = true; isBuffering = false }
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -502,15 +661,15 @@ fun VideoPlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
-                    val d = PlayerSeekMath.resolveSafeDuration(player.duration, durationMs.coerceAtLeast(fallbackDurationMs))
+                    val d = PlayerSeekMath.resolveSafeDuration(exo.duration, durationMs.coerceAtLeast(fallbackDurationMs))
                     if (d > 0L) durationMs = d
-                    if (player.currentPosition > 0L) lastValidPositionMs = player.currentPosition
+                    if (exo.currentPosition > 0L) lastValidPositionMs = exo.currentPosition
                     applySmartOrientationIfNeeded(videoWidth, videoHeight, d)
                 }
                 if (state == Player.STATE_ENDED) {
                     persistNow()
                     when {
-                        repeatMode == 1 -> { player.seekTo(0L); player.play() }
+                        repeatMode == 1 -> { exo.seekTo(0L); exo.play() }
                         hasNextVideo && prefs.autoPlayNext && onPlayNextVideo != null && !autoPlayDismissed -> autoPlayCountdown = 5
                     }
                 }
@@ -560,19 +719,19 @@ fun VideoPlayerScreen(
             }
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) { subtitleViewRef?.setCues(cueGroup.cues) }
         }
-        player.addListener(listener)
+        exo.addListener(listener)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true && !handingOffToPopup) { persistNow(); player.pause() }
+            if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true && !handingOffToPopup) { persistNow(); exo.pause() }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            val isCurrentSessionPlayer = viewModel.sessionManager.currentPlayer === player
+            val isCurrentSessionPlayer = viewModel.sessionManager.currentPlayer === exo
             if (isCurrentSessionPlayer) {
                 persistNow()
             }
-            runCatching { player.removeListener(listener) }
-            textureViewRef?.let { runCatching { player.clearVideoTextureView(it) } }
+            runCatching { exo.removeListener(listener) }
+            textureViewRef?.let { runCatching { exo.clearVideoTextureView(it) } }
             if (!handingOffToPopup && isCurrentSessionPlayer) {
                 viewModel.clearScrubPreviewCache()
                 viewModel.sessionManager.releaseIfNotInPopup()
@@ -580,29 +739,46 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(player, abLoopA, abLoopB, sleepTimerEndMs) {
+    LaunchedEffect(player, isVlcEngine, abLoopA, abLoopB, sleepTimerEndMs) {
         var tick = 0
         while (true) {
-            val seekingNow = System.currentTimeMillis() < seekInFlightDeadlineMs && (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE || player.currentPosition == 0L)
-            if (!isScrubbing && pendingDoubleTapTargetMs == null && !seekingNow) {
-                val p = player.currentPosition.coerceAtLeast(0L)
-                currentPosMs = p
-                if (p > 0L && player.playbackState == Player.STATE_READY) lastValidPositionMs = p
-                val d = PlayerSeekMath.resolveSafeDuration(player.duration, durationMs.coerceAtLeast(fallbackDurationMs))
-                if (d > 0L) durationMs = d
+            if (!isVlcEngine && player != null) {
+                val seekingNow = System.currentTimeMillis() < seekInFlightDeadlineMs && (player.playbackState == Player.STATE_BUFFERING || player.playbackState == Player.STATE_IDLE || player.currentPosition == 0L)
+                if (!isScrubbing && pendingDoubleTapTargetMs == null && !seekingNow) {
+                    val p = player.currentPosition.coerceAtLeast(0L)
+                    currentPosMs = p
+                    if (p > 0L && player.playbackState == Player.STATE_READY) lastValidPositionMs = p
+                    val d = PlayerSeekMath.resolveSafeDuration(player.duration, durationMs.coerceAtLeast(fallbackDurationMs))
+                    if (d > 0L) durationMs = d
+                    if (hasNextVideo && prefs.autoPlayNext && onPlayNextVideo != null && !autoPlayDismissed && d > 30_000L && autoPlayCountdown < 0) {
+                        if ((d - p) in 1_000L..15_000L && player.isPlaying) autoPlayCountdown = 5
+                    }
+                }
+            } else if (isVlcEngine) {
+                val d = safeDurationNow()
                 if (hasNextVideo && prefs.autoPlayNext && onPlayNextVideo != null && !autoPlayDismissed && d > 30_000L && autoPlayCountdown < 0) {
-                    if ((d - p) in 1_000L..15_000L && player.isPlaying) autoPlayCountdown = 5
+                    if ((d - currentPosMs) in 1_000L..15_000L && vlcSnap.isPlaying) autoPlayCountdown = 5
                 }
             }
-            if (abLoopA >= 0L && abLoopB > abLoopA && currentPosMs >= abLoopB) player.seekTo(abLoopA)
+            if (abLoopA >= 0L && abLoopB > abLoopA && currentPosMs >= abLoopB) engineSeekTo(abLoopA)
             if (sleepTimerEndMs > 0L) {
                 val remMs = sleepTimerEndMs - System.currentTimeMillis()
                 when {
-                    remMs <= 0L -> { player.pause(); player.volume = 1f; sleepTimerEndMs = 0L; hudText = "Sleep Timer Finished" }
-                    remMs <= 5_000L -> player.volume = (remMs / 5_000f).coerceIn(0f, 1f)
+                    remMs <= 0L -> {
+                        enginePause()
+                        player?.volume = 1f
+                        if (isVlcEngine) viewModel.vlcSessionManager.setVolumePercent(dspSettings.boostPercent)
+                        sleepTimerEndMs = 0L
+                        hudText = "Sleep Timer Finished"
+                    }
+                    remMs <= 5_000L -> {
+                        val fade = (remMs / 5_000f).coerceIn(0f, 1f)
+                        player?.volume = fade
+                        if (isVlcEngine) viewModel.vlcSessionManager.setVolumePercent((fade * 100f).toInt())
+                    }
                 }
             }
-            if (++tick % 12 == 0 && player.isPlaying) persistNow()
+            if (++tick % 12 == 0 && engineIsPlayingNow()) persistNow()
             delay(250L)
         }
     }
@@ -627,7 +803,7 @@ fun VideoPlayerScreen(
         dspSettings = updated
         eqPreset = preset
         // Instant lock-free Rust DSP update — NEVER rebuilds ExoPlayer or resets position!
-        viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated)
+        if (isVlcEngine) viewModel.vlcSessionManager.applyDspEqualizer(updated) else viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated)
         viewModel.saveDspSettings(preset, updated.eqBandsDb, updated.bassBoostDb, updated.nightMode, updated.downmixMode)
     }
 
@@ -635,7 +811,7 @@ fun VideoPlayerScreen(
         audioDelayMs = ms
         if (!isBtConnected) perVideoBaseAudioDelayMs = ms
         // Instant atomic delay update — NEVER rebuilds ExoPlayer or resets position!
-        viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(ms)
+        if (isVlcEngine) viewModel.vlcSessionManager.setAudioDelayMs(ms) else viewModel.sessionManager.audioDelaySink?.setAudioDelayMs(ms)
     }
 
     fun applyVolume200(newPercent: Float) {
@@ -647,7 +823,7 @@ fun VideoPlayerScreen(
             if (dspSettings.boostPercent != 100) {
                 val flat = dspSettings.copy(boostPercent = 100)
                 dspSettings = flat
-                viewModel.sessionManager.rustAudioProcessor?.updateSettings(flat)
+                if (isVlcEngine) viewModel.vlcSessionManager.setVolumePercent(100) else viewModel.sessionManager.rustAudioProcessor?.updateSettings(flat)
             }
             hudAccentColor = Color.White
         } else {
@@ -655,7 +831,7 @@ fun VideoPlayerScreen(
             val updated = dspSettings.copy(boostPercent = clamped.toInt().coerceIn(100, 200))
             dspSettings = updated
             // Instant lock-free 101–200% Rust boost — NEVER rebuilds ExoPlayer!
-            viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated)
+            if (isVlcEngine) viewModel.vlcSessionManager.applyDspEqualizer(updated) else viewModel.sessionManager.rustAudioProcessor?.updateSettings(updated)
             hudAccentColor = Color(0xFFFF7A00)
         }
         val pct = clamped.toInt()
@@ -664,10 +840,32 @@ fun VideoPlayerScreen(
     }
 
     fun performSafeStepSeek(deltaMs: Long, showArc: Boolean = false, isRight: Boolean = deltaMs > 0L) {
-        val target = PlayerSeekMath.computeStepSeekTargetMs(pendingDoubleTapTargetMs, player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs, deltaMs, safeDurationNow())
-        pendingDoubleTapTargetMs = target; currentPosMs = target; lastValidPositionMs = target
+        val isFirstTap = pendingDoubleTapTargetMs == null
+        val target = PlayerSeekMath.computeStepSeekTargetMs(
+            pendingDoubleTapTargetMs,
+            enginePositionNow(),
+            deltaMs,
+            safeDurationNow(),
+        )
+        pendingDoubleTapTargetMs = target
+        currentPosMs = target
+        lastValidPositionMs = target
         doubleTapCommitJob?.cancel()
-        doubleTapCommitJob = scope.launch { delay(180L); seekInFlightDeadlineMs = System.currentTimeMillis() + 1_500L; player.seekTo(target); pendingDoubleTapTargetMs = null }
+        if (isFirstTap) {
+            // Zero-latency MX Player/VLC feel: seek immediately on first tap inside 30s/60s RAM window!
+            engineSeekTo(target)
+            doubleTapCommitJob = scope.launch {
+                delay(240L)
+                pendingDoubleTapTargetMs = null
+            }
+        } else {
+            // Rapid double/triple tap (+20s, +30s): short 110ms coalesce then commit cleanly
+            doubleTapCommitJob = scope.launch {
+                delay(110L)
+                engineSeekTo(target)
+                pendingDoubleTapTargetMs = null
+            }
+        }
         if (showArc) {
             val stepSec = abs((deltaMs / 1000L).toInt()).coerceAtLeast(1)
             val prev = doubleTapBadge
@@ -678,9 +876,14 @@ fun VideoPlayerScreen(
 
     fun launchPopupPlayer() {
         if (isVaultItem) { hudText = "Pop-Up disabled for Vault videos"; return }
+        if (isVlcEngine) {
+            hudText = "Switch to Media3 Engine for Pop-Up"
+            hudSubtext = "Tap VLC C++ pill to switch"
+            return
+        }
         if (Settings.canDrawOverlays(context)) {
             handingOffToPopup = true; persistNow()
-            textureViewRef?.let { player.clearVideoTextureView(it) }
+            textureViewRef?.let { player?.clearVideoTextureView(it) }
             ContextCompat.startForegroundService(context, Intent(context, PopupVideoService::class.java).setAction(PopupVideoService.ACTION_START))
             onBack()
         } else {
@@ -706,8 +909,8 @@ fun VideoPlayerScreen(
 
     val showSkipIntro = (isSeriesEpisode || !showName.isNullOrBlank()) && !skipIntroDismissed && currentPosMs in 5_000L..240_000L && durationMs > 300_000L
     val isZoomedOrPanned = abs(zoomScale - 1.0f) >= 0.05f || abs(panOffset.x) > 4f || abs(panOffset.y) > 4f
-    val qualitySubTag = remember(videoWidth, videoHeight, decoderMode) {
-        listOfNotNull(FormatUtils.deriveResolutionBadge(videoWidth, videoHeight, null), decoderMode.badge).joinToString(" · ")
+    val qualitySubTag = remember(videoWidth, videoHeight, decoderMode, activeEngine) {
+        listOfNotNull(FormatUtils.deriveResolutionBadge(videoWidth, videoHeight, null), activeEngine.badge, decoderMode.badge).joinToString(" · ")
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
@@ -740,28 +943,45 @@ fun VideoPlayerScreen(
                         rotationZ = videoRotationDeg.toFloat()
                     },
             ) {
-                AndroidView(
-                    factory = { ctx ->
-                        TextureView(ctx).also { tv ->
-                            textureViewRef = tv
-                            tv.isOpaque = false
-                            // Attach ONCE on creation; Media3 manages SurfaceTextureListener internally without re-creating Surfaces every frame!
-                            player.setVideoTextureView(tv)
-                        }
-                    },
-                    update = { tv ->
-                        // Guard against recomposition spam: only rebind if player instance itself changed
-                        if (tv.tag !== player) {
-                            tv.tag = player
-                            player.setVideoTextureView(tv)
-                        }
-                    },
-                    onRelease = { tv ->
-                        tv.tag = null
-                        player.clearVideoTextureView(tv)
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (isVlcEngine) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VLCVideoLayout(ctx).also { layout ->
+                                viewModel.vlcSessionManager.attachVideoLayout(layout)
+                            }
+                        },
+                        update = { layout ->
+                            viewModel.vlcSessionManager.attachVideoLayout(layout)
+                            viewModel.vlcSessionManager.applyAspectRatio(aspectRatioMode)
+                        },
+                        onRelease = { layout ->
+                            viewModel.vlcSessionManager.detachVideoLayout(layout)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    AndroidView(
+                        factory = { ctx ->
+                            TextureView(ctx).also { tv ->
+                                textureViewRef = tv
+                                tv.isOpaque = false
+                                tv.tag = player
+                                player?.setVideoTextureView(tv)
+                            }
+                        },
+                        update = { tv ->
+                            if (tv.tag !== player) {
+                                tv.tag = player
+                                player?.setVideoTextureView(tv)
+                            }
+                        },
+                        onRelease = { tv ->
+                            tv.tag = null
+                            player?.clearVideoTextureView(tv)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
 
@@ -791,7 +1011,7 @@ fun VideoPlayerScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(player, isLocked, prefs.gestureSensitivity, prefs.doubleTapSeekSeconds, prefs.longPressSpeed, baseSize, viewW, viewH, fillDetentScale) {
+                .pointerInput(player, isVlcEngine, isLocked, prefs.gestureSensitivity, prefs.doubleTapSeekSeconds, prefs.longPressSpeed, baseSize, viewW, viewH, fillDetentScale) {
                     awaitEachGesture {
                         val firstDown = awaitFirstDown(requireUnconsumed = false)
                         val downPos = firstDown.position
@@ -799,7 +1019,7 @@ fun VideoPlayerScreen(
                         var state = UnifiedGestureState.IDLE
                         var totalDragX = 0f
                         var totalDragY = 0f
-                        var seekStartPos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs
+                        var seekStartPos = enginePositionNow()
                         var seekAccumMs = 0L
 
                         val longPressJob = if (!isLocked) {
@@ -808,7 +1028,7 @@ fun VideoPlayerScreen(
                                 if (state == UnifiedGestureState.IDLE) {
                                     state = UnifiedGestureState.LONG_PRESS
                                     isLongPressBoostActive = true
-                                    player.playbackParameters = PlaybackParameters(prefs.longPressSpeed)
+                                    engineSetSpeed(prefs.longPressSpeed)
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 }
                             }
@@ -822,12 +1042,12 @@ fun VideoPlayerScreen(
                             if (pressedCount == 0) {
                                 longPressJob?.cancel()
                                 when (state) {
-                                    UnifiedGestureState.LONG_PRESS -> { isLongPressBoostActive = false; player.playbackParameters = PlaybackParameters(playbackSpeed) }
+                                    UnifiedGestureState.LONG_PRESS -> { isLongPressBoostActive = false; engineSetSpeed(playbackSpeed) }
                                     UnifiedGestureState.SEEK -> {
                                         val safeDur = safeDurationNow()
                                         if (safeDur > 0L) {
                                             val finalPos = (seekStartPos + seekAccumMs).coerceIn(0L, safeDur)
-                                            lastValidPositionMs = finalPos; currentPosMs = finalPos; seekInFlightDeadlineMs = System.currentTimeMillis() + 1_500L; player.seekTo(finalPos)
+                                            engineSeekTo(finalPos)
                                         }
                                         isScrubbing = false; viewModel.clearSeekPreview()
                                     }
@@ -913,7 +1133,7 @@ fun VideoPlayerScreen(
                                         else -> UnifiedGestureState.ZOOM_PAN
                                     }
                                     if (state == UnifiedGestureState.SEEK) {
-                                        seekStartPos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs; seekAccumMs = 0L
+                                        seekStartPos = enginePositionNow(); seekAccumMs = 0L
                                     }
                                 }
                             }
@@ -980,7 +1200,7 @@ fun VideoPlayerScreen(
             Surface(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f), border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder)) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Resume from ${FormatUtils.formatDuration(savedTarget)}?", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { lastValidPositionMs = savedTarget; player.seekTo(savedTarget); askResumePromptMs = null }) { Text("Resume") }
+                    TextButton(onClick = { engineSeekTo(savedTarget); askResumePromptMs = null }) { Text("Resume") }
                     TextButton(onClick = { askResumePromptMs = null }) { Text("Start Over") }
                 }
             }
@@ -1020,10 +1240,10 @@ fun VideoPlayerScreen(
         if (statsVisible) {
             Surface(modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().displayCutoutPadding().padding(top = 60.dp, start = 20.dp), shape = RoundedCornerShape(12.dp), color = Color.Black.copy(alpha = 0.80f)) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Stats for Nerds · Pranav v5.0", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("Decoder: ${decoderMode.badge} · Rust DSP: ${if (dspSettings.isFlatBypass) "Bypass (0% CPU)" else "Active (${dspSettings.boostPercent}%)"}", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
+                    Text("Stats for Nerds · Pranav v5.3 · ${activeEngine.badge}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Engine: ${activeEngine.label} · Decoder: ${decoderMode.badge}", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
                     Text("Video: ${videoWidth}×${videoHeight} @ ${"%.2f".format(videoFps)} fps · $videoCodecName", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
-                    Text("Seekable: ${player.isCurrentMediaItemSeekable} · Zoom: ${(zoomScale * 100).toInt()}% · ${aspectRatioMode.label}", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
+                    Text(if (isVlcEngine) "Native C++ libVLC 3.7.6 · Vol ${dspSettings.boostPercent}% · Zoom ${(zoomScale * 100).toInt()}%" else "RAM 30s/60s · ${if (prefs.exactFrameSeek) "Exact" else "PREVIOUS_SYNC"} · Sharp ${(colorFilters.sharpness * 100).toInt()}% · Clarity ${(colorFilters.clarity * 100).toInt()}%", style = TabularLabelSmall, color = Color.White, fontFamily = FontFamily.Monospace)
                 }
             }
         }
@@ -1051,29 +1271,37 @@ fun VideoPlayerScreen(
                             Text(mediaTitle, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (isLandscape && qualitySubTag.isNotBlank()) Text(qualitySubTag, style = TabularLabelSmall, color = Color.White.copy(alpha = 0.72f), maxLines = 1)
                         }
-                        if (isLandscape) {
-                            Surface(modifier = Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(8.dp)).clickable { activeSheet = ActivePlayerSheet.DECODER }, color = Color.White.copy(alpha = 0.14f), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))) {
-                                Text(decoderMode.badge, style = TabularLabelSmall, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!isVlcEngine) {
+                                ModernGlassPillButton(
+                                    label = if (colorFilters.isActive) "Enhanced" else "Enhance",
+                                    icon = Icons.Rounded.AutoFixHigh,
+                                    active = colorFilters.isActive,
+                                    onClick = { activeSheet = ActivePlayerSheet.COLOR_FILTERS },
+                                )
                             }
-                            if (!isVaultItem) IconButton(onClick = ::launchPopupPlayer) { Icon(Icons.Rounded.PictureInPictureAlt, "Pop-Up", tint = Color.White) }
+                            ModernGlassPillButton(
+                                label = if (isVlcEngine) "VLC C++" else decoderMode.badge,
+                                active = isVlcEngine || decoderMode != DecoderMode.AUTO,
+                                onClick = { activeSheet = ActivePlayerSheet.DECODER },
+                            )
+                            if (isLandscape && !isVaultItem && !isVlcEngine) {
+                                ModernGlassIconButton(Icons.Rounded.PictureInPictureAlt, "Pop-Up", ::launchPopupPlayer, size = 38.dp, iconSize = 19.dp)
+                            }
+                            ModernGlassIconButton(Icons.Rounded.MoreVert, "More", { activeSheet = ActivePlayerSheet.TOOLS }, size = 38.dp, iconSize = 20.dp)
                         }
-                        IconButton(onClick = { activeSheet = ActivePlayerSheet.TOOLS }) { Icon(Icons.Rounded.MoreVert, "More", tint = Color.White) }
                     }
 
                     Row(modifier = Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 44.dp else 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(onClick = { performSafeStepSeek(-prefs.doubleTapSeekSeconds * 1000L) }, shape = CircleShape, color = Color.Black.copy(alpha = 0.50f), modifier = Modifier.size(50.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Replay10, "Rewind", tint = Color.White, modifier = Modifier.size(28.dp)) }
-                        }
+                        ModernGlassIconButton(Icons.Rounded.Replay10, "Rewind", { performSafeStepSeek(-prefs.doubleTapSeekSeconds * 1000L) }, size = 52.dp, iconSize = 28.dp)
                         MorphingPlayPauseButton(
                             isPlaying = isPlaying,
-                            onClick = { if (player.isPlaying) player.pause() else player.play() },
+                            onClick = ::engineTogglePlayPause,
                             buttonSize = 66.dp,
                             containerColor = Color.Black.copy(alpha = 0.66f),
                             iconColor = Color.White,
                         )
-                        Surface(onClick = { performSafeStepSeek(prefs.doubleTapSeekSeconds * 1000L) }, shape = CircleShape, color = Color.Black.copy(alpha = 0.50f), modifier = Modifier.size(50.dp)) {
-                            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Forward10, "Forward", tint = Color.White, modifier = Modifier.size(28.dp)) }
-                        }
+                        ModernGlassIconButton(Icons.Rounded.Forward10, "Forward", { performSafeStepSeek(prefs.doubleTapSeekSeconds * 1000L) }, size = 52.dp, iconSize = 28.dp)
                     }
 
                     Column(
@@ -1094,14 +1322,14 @@ fun VideoPlayerScreen(
                             GlowingVideoSeekbar(
                                 positionMs = currentPosMs, durationMs = safeDurationNow(), chapters = chapters,
                                 onScrubStart = { target ->
-                                    barScrubStartPos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs
+                                    barScrubStartPos = enginePositionNow()
                                     isScrubbing = true; currentPosMs = target; scrubTargetMs = target; scrubDeltaMs = target - barScrubStartPos
                                     viewModel.requestSeekPreview(Uri.parse(mediaUri), target)
                                 },
                                 onScrubMove = { target -> currentPosMs = target; scrubTargetMs = target; scrubDeltaMs = target - barScrubStartPos; viewModel.requestSeekPreview(Uri.parse(mediaUri), target) },
                                 onScrubEnd = { target ->
                                     val safeDur = safeDurationNow()
-                                    if (safeDur > 0L) { val clamped = target.coerceIn(0L, safeDur); lastValidPositionMs = clamped; currentPosMs = clamped; seekInFlightDeadlineMs = System.currentTimeMillis() + 1_500L; player.seekTo(clamped) }
+                                    if (safeDur > 0L) engineSeekTo(target.coerceIn(0L, safeDur))
                                     isScrubbing = false; viewModel.clearSeekPreview()
                                 },
                                 modifier = Modifier.weight(1f),
@@ -1113,44 +1341,39 @@ fun VideoPlayerScreen(
                             )
                         }
                         if (isLandscape) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { isLocked = true }) { Icon(Icons.Rounded.Lock, "Lock", tint = Color.White) }
-                                    TextButton(onClick = { audioSubSheetInitialTab = 0; activeSheet = ActivePlayerSheet.AUDIO_AND_SUBS }) {
-                                        Icon(Icons.Rounded.Subtitles, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(5.dp)); Text("Audio & Subs", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                                    }
-                                    TextButton(onClick = { activeSheet = ActivePlayerSheet.SPEED }) { Text("%.2g×".format(playbackSpeed), style = MaterialTheme.typography.labelLarge, color = Color.White) }
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ModernGlassIconButton(Icons.Rounded.Lock, "Lock", { isLocked = true }, size = 38.dp, iconSize = 18.dp)
+                                    ModernGlassPillButton("Audio & Subs", { audioSubSheetInitialTab = 0; activeSheet = ActivePlayerSheet.AUDIO_AND_SUBS }, icon = Icons.Rounded.Subtitles)
+                                    ModernGlassPillButton("%.2g×".format(playbackSpeed), { activeSheet = ActivePlayerSheet.SPEED }, active = abs(playbackSpeed - 1f) > 0.02f)
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = {
-                                        val modes = AspectRatioMode.entries
-                                        aspectRatioMode = modes[(modes.indexOf(aspectRatioMode) + 1) % modes.size]
-                                        zoomScale = 1.0f; panOffset = PanOffset2D(); hudText = aspectRatioMode.label
-                                    }) {
-                                        Icon(Icons.Rounded.AspectRatio, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(5.dp)); Text(aspectRatioMode.label, style = MaterialTheme.typography.labelLarge, color = Color.White)
-                                    }
-                                    IconButton(onClick = ::toggleScreenOrientation) { Icon(Icons.Rounded.ScreenRotation, "Rotate", tint = Color.White) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ModernGlassPillButton(
+                                        label = aspectRatioMode.label,
+                                        icon = Icons.Rounded.AspectRatio,
+                                        onClick = {
+                                            val modes = AspectRatioMode.entries
+                                            aspectRatioMode = modes[(modes.indexOf(aspectRatioMode) + 1) % modes.size]
+                                            zoomScale = 1.0f; panOffset = PanOffset2D(); hudText = aspectRatioMode.label
+                                        },
+                                    )
+                                    ModernGlassIconButton(Icons.Rounded.ScreenRotation, "Rotate", ::toggleScreenOrientation, size = 38.dp, iconSize = 19.dp)
                                     if (hasNextVideo && onPlayNextVideo != null) {
-                                        TextButton(onClick = onPlayNextVideo) {
-                                            Icon(Icons.Rounded.SkipNext, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                            Spacer(Modifier.width(4.dp)); Text("Next Ep", style = MaterialTheme.typography.labelLarge, color = Color.White)
-                                        }
+                                        ModernGlassPillButton("Next Ep", onPlayNextVideo, icon = Icons.Rounded.SkipNext, active = true)
                                     }
                                 }
                             }
                         } else {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { isLocked = true }) { Icon(Icons.Rounded.Lock, "Lock", tint = Color.White) }
-                                IconButton(onClick = { audioSubSheetInitialTab = 0; activeSheet = ActivePlayerSheet.AUDIO_AND_SUBS }) { Icon(Icons.Rounded.Subtitles, "Audio & Subs", tint = Color.White) }
-                                TextButton(onClick = { activeSheet = ActivePlayerSheet.SPEED }) { Text("%.2g×".format(playbackSpeed), style = MaterialTheme.typography.labelLarge, color = Color.White) }
-                                IconButton(onClick = {
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                                ModernGlassIconButton(Icons.Rounded.Lock, "Lock", { isLocked = true }, size = 40.dp, iconSize = 19.dp)
+                                ModernGlassIconButton(Icons.Rounded.Subtitles, "Audio & Subs", { audioSubSheetInitialTab = 0; activeSheet = ActivePlayerSheet.AUDIO_AND_SUBS }, size = 40.dp, iconSize = 19.dp)
+                                ModernGlassPillButton("%.2g×".format(playbackSpeed), { activeSheet = ActivePlayerSheet.SPEED }, active = abs(playbackSpeed - 1f) > 0.02f)
+                                ModernGlassIconButton(Icons.Rounded.AspectRatio, "Aspect", {
                                     val modes = AspectRatioMode.entries
                                     aspectRatioMode = modes[(modes.indexOf(aspectRatioMode) + 1) % modes.size]
                                     zoomScale = 1.0f; panOffset = PanOffset2D(); hudText = aspectRatioMode.label
-                                }) { Icon(Icons.Rounded.AspectRatio, "Aspect", tint = Color.White) }
-                                IconButton(onClick = ::toggleScreenOrientation) { Icon(Icons.Rounded.ScreenRotation, "Rotate to Landscape", tint = MaterialTheme.colorScheme.primary) }
+                                }, size = 40.dp, iconSize = 19.dp)
+                                ModernGlassIconButton(Icons.Rounded.ScreenRotation, "Rotate", ::toggleScreenOrientation, active = true, size = 40.dp, iconSize = 19.dp)
                             }
                         }
                     }
@@ -1161,9 +1384,29 @@ fun VideoPlayerScreen(
         if (activeSheet != ActivePlayerSheet.NONE) {
             Box(Modifier.fillMaxSize().displayCutoutPadding(), contentAlignment = if (isLandscape) Alignment.CenterEnd else Alignment.BottomCenter) {
                 when (activeSheet) {
-                    ActivePlayerSheet.DECODER -> AdaptivePlayerSheet(isLandscape, "Decoder Mode", { activeSheet = ActivePlayerSheet.NONE }) {
+                    ActivePlayerSheet.DECODER -> AdaptivePlayerSheet(isLandscape, "Playback Engine & Decoder", { activeSheet = ActivePlayerSheet.NONE }) {
+                        Text("Video Engine (Live Switch)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        VideoPlaybackEngine.entries.forEach { eng ->
+                            val selected = activeEngine == eng
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    switchVideoEngine(eng, persistPreference = false)
+                                    activeSheet = ActivePlayerSheet.NONE
+                                }.padding(vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(eng.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                                    Text(eng.description, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (selected) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+                        Text("Decoder Mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         DecoderMode.entries.forEach { mode ->
-                            Row(Modifier.fillMaxWidth().clickable { if (mode != decoderMode) switchDecoderPreservingPosition(mode, "Decoder: ${mode.badge}", mode.label); activeSheet = ActivePlayerSheet.NONE }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(Modifier.fillMaxWidth().clickable { if (mode != decoderMode) switchDecoderPreservingPosition(mode, "Decoder: ${mode.badge}", mode.label); activeSheet = ActivePlayerSheet.NONE }.padding(vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("${mode.badge} · ${mode.label}", color = if (decoderMode == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                                 if (decoderMode == mode) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
                             }
@@ -1176,29 +1419,39 @@ fun VideoPlayerScreen(
                             isBluetoothConnected = isBtConnected, autoBtDelayEnabled = prefs.autoApplyBluetoothDelay, savedBtDelayMs = prefs.bluetoothAudioDelayMs,
                             appearance = prefs.subtitleAppearance,
                             onSelectAudioTrack = { opt ->
-                                val group = player.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup ?: return@AudioAndSubtitlesSheetContent
-                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(group, opt.trackIndex)).build()
-                                preferredAudioLang = opt.language; viewModel.saveSeriesLanguagePref(showName, audioLang = opt.language, subtitleLang = null)
+                                if (isVlcEngine) {
+                                    viewModel.vlcSessionManager.selectAudioTrack(opt.trackIndex)
+                                } else {
+                                    val exo = player ?: return@AudioAndSubtitlesSheetContent
+                                    val group = exo.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup ?: return@AudioAndSubtitlesSheetContent
+                                    exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(group, opt.trackIndex)).build()
+                                    preferredAudioLang = opt.language; viewModel.saveSeriesLanguagePref(showName, audioLang = opt.language, subtitleLang = null)
+                                }
                             },
                             onAudioDelayChange = ::applyAudioDelayUpdate,
                             onToggleAutoBtDelay = { enabled -> if (enabled && isBtConnected) applyAudioDelayUpdate(prefs.bluetoothAudioDelayMs) else if (!enabled) applyAudioDelayUpdate(perVideoBaseAudioDelayMs) },
                             onSaveBtPreset = { ms -> viewModel.saveBluetoothDelay(ms); hudText = "Bluetooth Preset Saved (${ms}ms)" },
                             onOpenDspEq = { activeSheet = ActivePlayerSheet.DSP_EQ },
                             onSelectEmbeddedSub = { opt ->
-                                val b = player.trackSelectionParameters.buildUpon()
-                                if (opt == null) { b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true); preferredSubLang = null }
-                                else {
-                                    val g = player.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup ?: return@AudioAndSubtitlesSheetContent
-                                    b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(g, opt.trackIndex))
-                                    preferredSubLang = opt.language; viewModel.saveSeriesLanguagePref(showName, audioLang = null, subtitleLang = opt.language)
+                                if (isVlcEngine) {
+                                    viewModel.vlcSessionManager.selectSubtitleTrack(opt?.trackIndex ?: -1)
+                                } else {
+                                    val exo = player ?: return@AudioAndSubtitlesSheetContent
+                                    val b = exo.trackSelectionParameters.buildUpon()
+                                    if (opt == null) { b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true); preferredSubLang = null }
+                                    else {
+                                        val g = exo.currentTracks.groups.getOrNull(opt.groupIndex)?.mediaTrackGroup ?: return@AudioAndSubtitlesSheetContent
+                                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(g, opt.trackIndex))
+                                        preferredSubLang = opt.language; viewModel.saveSeriesLanguagePref(showName, audioLang = null, subtitleLang = opt.language)
+                                    }
+                                    exo.trackSelectionParameters = b.build()
                                 }
-                                player.trackSelectionParameters = b.build()
                             },
                             onAutoMatchLocalSubs = { viewModel.autoMatchLocalSubtitles(absolutePath, subtitleDelayMs) { msg -> hudText = msg } },
                             onPickPrimaryExternal = { pickPrimarySub.launch(arrayOf("*/*")) },
                             onPickSecondaryExternal = { pickSecondarySub.launch(arrayOf("*/*")) },
                             onClearExternal = { viewModel.clearExternalSubtitle(it) },
-                            onSubtitleDelayChange = { ms -> subtitleDelayMs = ms; viewModel.reapplySubtitleTiming(ms, 0.0, 0.0) },
+                            onSubtitleDelayChange = { ms -> subtitleDelayMs = ms; if (isVlcEngine) viewModel.vlcSessionManager.setSubtitleDelayMs(ms); viewModel.reapplySubtitleTiming(ms, 0.0, 0.0) },
                             onApplySubtitleFps = { s, d -> viewModel.reapplySubtitleTiming(subtitleDelayMs, s, d); hudText = "Subtitle FPS Converted" },
                             onUpdateAppearance = viewModel::saveSubtitleAppearance,
                         )
@@ -1206,30 +1459,39 @@ fun VideoPlayerScreen(
                     ActivePlayerSheet.DSP_EQ -> AdaptivePlayerSheet(isLandscape, "Equalizer & Night Mode", { activeSheet = ActivePlayerSheet.NONE }) { DspEqSheetContent(dspSettings, eqPreset, ::applyDspUpdate) }
                     ActivePlayerSheet.SPEED -> AdaptivePlayerSheet(isLandscape, "Playback Speed", { activeSheet = ActivePlayerSheet.NONE }) {
                         Text("Speed: %.2f×".format(playbackSpeed), style = MaterialTheme.typography.titleMedium)
-                        Slider(value = playbackSpeed, onValueChange = { playbackSpeed = (it * 20).toInt() / 20f; player.playbackParameters = PlaybackParameters(playbackSpeed) }, valueRange = 0.25f..4.0f)
+                        Slider(value = playbackSpeed, onValueChange = { playbackSpeed = (it * 20).toInt() / 20f; engineSetSpeed(playbackSpeed) }, valueRange = 0.25f..4.0f)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f).forEach { sp -> FilterChip(selected = abs(playbackSpeed - sp) < 0.02f, onClick = { playbackSpeed = sp; player.playbackParameters = PlaybackParameters(sp) }, label = { Text("${sp}×") }) }
+                            listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f).forEach { sp -> FilterChip(selected = abs(playbackSpeed - sp) < 0.02f, onClick = { playbackSpeed = sp; engineSetSpeed(sp) }, label = { Text("${sp}×") }) }
                         }
                     }
                     ActivePlayerSheet.TOOLS -> AdaptivePlayerSheet(isLandscape, "Player Tools", { activeSheet = ActivePlayerSheet.NONE }) {
                         ProToolsSheetContent(
                             abLoopA.takeIf { it >= 0L }, abLoopB.takeIf { it >= 0L }, repeatMode, ultraDimAlpha, mirrorFlip, videoRotationDeg, statsVisible,
-                            { abLoopA = player.currentPosition.coerceAtLeast(0L) }, { abLoopB = player.currentPosition.coerceAtLeast(0L) }, { abLoopA = -1L; abLoopB = -1L },
-                            { repeatMode = (repeatMode + 1) % 3 }, { player.pause(); performSafeStepSeek(33L) },
+                            { abLoopA = enginePositionNow() }, { abLoopB = enginePositionNow() }, { abLoopA = -1L; abLoopB = -1L },
+                            { repeatMode = (repeatMode + 1) % 3 }, { enginePause(); performSafeStepSeek(33L) },
                             { activeSheet = ActivePlayerSheet.NONE; captureTextureFrame(false) }, { activeSheet = ActivePlayerSheet.NONE; captureTextureFrame(true) },
                             { videoRotationDeg = (videoRotationDeg + 90) % 360 }, { mirrorFlip = !mirrorFlip }, { ultraDimAlpha = it },
                             { statsVisible = !statsVisible }, { activeSheet = ActivePlayerSheet.COLOR_FILTERS },
                             { activeSheet = ActivePlayerSheet.CHAPTERS_BOOKMARKS }, { activeSheet = ActivePlayerSheet.SLEEP_TIMER },
-                            { val pos = player.currentPosition.coerceAtLeast(0L); player.pause(); onPlayAsBackgroundAudio(mediaUri, mediaTitle, pos) },
+                            { val pos = enginePositionNow(); enginePause(); onPlayAsBackgroundAudio(mediaUri, mediaTitle, pos) },
                         )
                     }
-                    ActivePlayerSheet.COLOR_FILTERS -> AdaptivePlayerSheet(isLandscape, "Video Color Filters", { activeSheet = ActivePlayerSheet.NONE }) { ColorFiltersSheetContent(colorFilters) { colorFilters = it } }
+                    ActivePlayerSheet.COLOR_FILTERS -> AdaptivePlayerSheet(isLandscape, "Sharpness, Clarity & Picture", { activeSheet = ActivePlayerSheet.NONE }) {
+                        if (isVlcEngine) {
+                            Text("GPU Sharpness & Clarity runs on the Media3 + Rust engine.", style = MaterialTheme.typography.bodyMedium)
+                            Button(onClick = { switchVideoEngine(VideoPlaybackEngine.MEDIA3_RUST); activeSheet = ActivePlayerSheet.COLOR_FILTERS }, shape = RoundedCornerShape(12.dp)) {
+                                Text("Switch to Media3 + Rust Engine")
+                            }
+                        } else {
+                            ColorFiltersSheetContent(colorFilters) { colorFilters = it }
+                        }
+                    }
                     ActivePlayerSheet.CHAPTERS_BOOKMARKS -> AdaptivePlayerSheet(isLandscape, "Chapters & Bookmarks", { activeSheet = ActivePlayerSheet.NONE }) {
-                        ChaptersAndBookmarksSheetContent(chapters, bookmarks, currentPosMs, { pos -> lastValidPositionMs = pos; player.seekTo(pos); activeSheet = ActivePlayerSheet.NONE }, { viewModel.addBookmark(mediaKey, it, "Bookmark ${bookmarks.size + 1}") }, viewModel::deleteBookmark)
+                        ChaptersAndBookmarksSheetContent(chapters, bookmarks, currentPosMs, { pos -> engineSeekTo(pos); activeSheet = ActivePlayerSheet.NONE }, { viewModel.addBookmark(mediaKey, it, "Bookmark ${bookmarks.size + 1}") }, viewModel::deleteBookmark)
                     }
                     ActivePlayerSheet.SLEEP_TIMER -> AdaptivePlayerSheet(isLandscape, "Sleep Timer (5s Fade)", { activeSheet = ActivePlayerSheet.NONE }) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0, 15, 30, 45, 60, 90).forEach { m -> FilterChip(selected = false, onClick = { sleepTimerEndMs = if (m == 0) 0L else System.currentTimeMillis() + m * 60_000L; player.volume = 1f; hudText = if (m == 0) "Sleep Timer Off" else "Sleep Timer: ${m}m"; activeSheet = ActivePlayerSheet.NONE }, label = { Text(if (m == 0) "Off" else "$m min") }) }
+                            listOf(0, 15, 30, 45, 60, 90).forEach { m -> FilterChip(selected = false, onClick = { sleepTimerEndMs = if (m == 0) 0L else System.currentTimeMillis() + m * 60_000L; player?.volume = 1f; if (isVlcEngine) viewModel.vlcSessionManager.setVolumePercent(dspSettings.boostPercent); hudText = if (m == 0) "Sleep Timer Off" else "Sleep Timer: ${m}m"; activeSheet = ActivePlayerSheet.NONE }, label = { Text(if (m == 0) "Off" else "$m min") }) }
                         }
                     }
                     ActivePlayerSheet.NONE -> Unit

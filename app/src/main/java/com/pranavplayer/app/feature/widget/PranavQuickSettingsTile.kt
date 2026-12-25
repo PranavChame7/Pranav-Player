@@ -1,13 +1,12 @@
 package com.pranavplayer.app.feature.widget
 
-import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.pranavplayer.app.core.media.PranavPlaybackService
 
 /**
- * HyperOS / Android Control Center Quick Settings Tile:
- * 1-tap toggle for offline Music Play/Pause without opening the app.
+ * Android 12–16 / HyperOS Control Center Quick Settings Tile:
+ * Dispatches Play/Pause safely via Media3 SessionToken (zero BackgroundServiceStartNotAllowedException).
  */
 class PranavQuickSettingsTile : TileService() {
 
@@ -18,12 +17,7 @@ class PranavQuickSettingsTile : TileService() {
 
     override fun onClick() {
         super.onClick()
-        runCatching {
-            startService(
-                Intent(this, PranavPlaybackService::class.java)
-                    .setAction(PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)
-            )
-        }
+        WidgetStateStore.dispatchPlaybackCommand(this, PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)
         refreshTile()
     }
 

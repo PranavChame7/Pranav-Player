@@ -116,6 +116,7 @@ import com.pranavplayer.app.core.ui.components.AlbumArtwork
 import com.pranavplayer.app.core.ui.components.EmptyStateView
 import com.pranavplayer.app.core.ui.components.MetadataPill
 import com.pranavplayer.app.core.ui.components.FavoriteHeartBurstButton
+import com.pranavplayer.app.core.ui.components.ModernGlassIconButton
 import com.pranavplayer.app.core.ui.components.MorphingPlayPauseButton
 import com.pranavplayer.app.core.ui.components.PranavIconButton
 import androidx.compose.runtime.DisposableEffect

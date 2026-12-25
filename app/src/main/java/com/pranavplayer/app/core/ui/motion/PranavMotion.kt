@@ -24,8 +24,8 @@ import com.pranavplayer.app.core.datastore.VisualEffectsMode
 
 @Immutable
 data class PranavMotionConfig(
-    val mode: VisualEffectsMode = VisualEffectsMode.ULTRA_3D,
-    val gyroParallaxEnabled: Boolean = true,
+    val mode: VisualEffectsMode = VisualEffectsMode.BALANCED,
+    val gyroParallaxEnabled: Boolean = false,
     val systemReducedMotion: Boolean = false,
     val thermalThrottled: Boolean = false,
 ) {

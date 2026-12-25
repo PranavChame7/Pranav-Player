@@ -1,11 +1,13 @@
 package com.pranavplayer.app.feature.widget
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.action.ActionParameters
@@ -32,6 +34,8 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import com.pranavplayer.app.MainActivity
 import com.pranavplayer.app.core.media.PranavPlaybackService
 
@@ -66,35 +70,54 @@ object WidgetStateStore {
         runCatching { CompactMusicWidget().updateAll(context) }
         runCatching { DeckMusicWidget().updateAll(context) }
     }
+
+    /**
+     * Android 12–16 safe playback command dispatch using Media3 SessionToken + MediaController.
+     * Avoids `BackgroundServiceStartNotAllowedException` when tapped from Home Screen Widgets
+     * or Quick Settings Tile while the app is closed.
+     */
+    fun dispatchPlaybackCommand(context: Context, command: String) {
+        val appCtx = context.applicationContext
+        val token = SessionToken(appCtx, ComponentName(appCtx, PranavPlaybackService::class.java))
+        val future = MediaController.Builder(appCtx, token).buildAsync()
+        future.addListener({
+            runCatching {
+                val ctrl = future.get()
+                when (command) {
+                    PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE -> {
+                        if (ctrl.isPlaying) ctrl.pause()
+                        else if (ctrl.mediaItemCount > 0) ctrl.play()
+                        else {
+                            val launch = Intent(appCtx, MainActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                            appCtx.startActivity(launch)
+                        }
+                    }
+                    PranavPlaybackService.ACTION_NEXT_TRACK -> if (ctrl.hasNextMediaItem()) ctrl.seekToNextMediaItem()
+                    PranavPlaybackService.ACTION_PREV_TRACK -> if (ctrl.hasPreviousMediaItem()) ctrl.seekToPreviousMediaItem()
+                }
+            }
+            runCatching { MediaController.releaseFuture(future) }
+        }, ContextCompat.getMainExecutor(appCtx))
+    }
 }
 
 class TogglePlayPauseAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        runCatching {
-            context.startService(
-                Intent(context, PranavPlaybackService::class.java).setAction(PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)
-            )
-        }
+        WidgetStateStore.dispatchPlaybackCommand(context, PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)
     }
 }
 
 class NextTrackAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        runCatching {
-            context.startService(
-                Intent(context, PranavPlaybackService::class.java).setAction(PranavPlaybackService.ACTION_NEXT_TRACK)
-            )
-        }
+        WidgetStateStore.dispatchPlaybackCommand(context, PranavPlaybackService.ACTION_NEXT_TRACK)
     }
 }
 
 class PrevTrackAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        runCatching {
-            context.startService(
-                Intent(context, PranavPlaybackService::class.java).setAction(PranavPlaybackService.ACTION_PREV_TRACK)
-            )
-        }
+        WidgetStateStore.dispatchPlaybackCommand(context, PranavPlaybackService.ACTION_PREV_TRACK)
     }
 }
 
@@ -139,11 +162,11 @@ private fun CompactWidgetContent(snap: WidgetPlaybackSnapshot) {
         Text(
             text = if (snap.isPlaying) "Pause" else "Play",
             modifier = GlanceModifier
-                .background(ColorProvider(Color(0xFF00E5FF)))
+                .background(ColorProvider(Color(0xFFFF7A00)))
                 .cornerRadius(12.dp)
                 .clickable(actionRunCallback<TogglePlayPauseAction>())
                 .padding(horizontal = 12.dp, vertical = 6.dp),
-            style = TextStyle(color = ColorProvider(Color(0xFF080A10)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = ColorProvider(Color(0xFF120800)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
         )
     }
 }
@@ -161,7 +184,7 @@ private fun DeckWidgetContent(snap: WidgetPlaybackSnapshot) {
     ) {
         Text(
             text = "PRANAV PLAYER · OFFLINE",
-            style = TextStyle(color = ColorProvider(Color(0xFF00E5FF)), fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = ColorProvider(Color(0xFFFF7A00)), fontSize = 10.sp, fontWeight = FontWeight.Bold),
         )
         Spacer(GlanceModifier.height(4.dp))
         Text(
@@ -192,11 +215,11 @@ private fun DeckWidgetContent(snap: WidgetPlaybackSnapshot) {
             Text(
                 text = if (snap.isPlaying) "Pause" else "Play",
                 modifier = GlanceModifier
-                    .background(ColorProvider(Color(0xFF00E5FF)))
+                    .background(ColorProvider(Color(0xFFFF7A00)))
                     .cornerRadius(12.dp)
                     .clickable(actionRunCallback<TogglePlayPauseAction>())
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                style = TextStyle(color = ColorProvider(Color(0xFF080A10)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = ColorProvider(Color(0xFF120800)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
             )
             Spacer(GlanceModifier.width(8.dp))
             Text(

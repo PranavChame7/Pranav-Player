@@ -7,7 +7,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -55,7 +54,7 @@ data class ActiveVideoSessionMeta(
  *   so Volume Boost (101–200%), 10-band EQ, Bass Boost, Night Mode, and Audio Delay apply LIVE with ZERO player rebuilds
  *   and ZERO resets to 00:00.
  * - Uses SeekableLocalExtractorsFactory(fileSizeBytes) so unindexed & broken-Cues MKV movies always seek accurately.
- * - Lean local-file buffering (2.5s / 15s / 500ms) + SeekParameters.CLOSEST_SYNC default for instant startup & seeks.
+ * - Lean local-file buffering (2.5s / 15s / 500ms) + SeekParameters.PREVIOUS_SYNC default for instant startup & seeks.
  */
 @OptIn(UnstableApi::class)
 @Singleton
@@ -107,7 +106,7 @@ class SharedVideoSessionManager @Inject constructor(
 
         if (canReuse && existing != null) {
             _activeMeta.value = meta
-            existing.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
+            existing.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.PREVIOUS_SYNC)
             return existing to true
         }
 
@@ -141,18 +140,25 @@ class SharedVideoSessionManager @Inject constructor(
         }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true)
 
         val resolvedFileSize = resolveFileSizeBytes(meta.absolutePath, meta.fileSizeBytes)
-        val dataSourceFactory = DefaultDataSource.Factory(appContext)
+        // MX Player / VLC-inspired 256 KiB buffered FileChannel reader + 30s-back / 60s-forward RAM chunk cache
+        val dataSourceFactory = FastLocalDataSource.Factory(appContext)
         val extractorsFactory = SeekableLocalExtractorsFactory(resolvedFileSize)
 
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(2_500, 15_000, 500, 1_000)
-            .setBackBuffer(5_000, true)
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 60_000,
+                /* bufferForPlaybackMs = */ 50,
+                /* bufferForPlaybackAfterRebufferMs = */ 100,
+            )
+            .setBackBuffer(/* backBufferDurationMs = */ 30_000, /* retainBackBufferFromKeyframe = */ true)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         val built = ExoPlayer.Builder(appContext, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
             .setLoadControl(loadControl)
-            .setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
+            .setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.PREVIOUS_SYNC)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -188,7 +194,7 @@ class SharedVideoSessionManager @Inject constructor(
     }
 
     fun applySeekParameters(player: ExoPlayer, exactFrameSeek: Boolean) {
-        player.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
+        player.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.PREVIOUS_SYNC)
     }
 
     fun updateExternalSubCues(cues: List<SubtitleCue>) { _externalSubCues.value = cues }
