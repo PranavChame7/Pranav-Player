@@ -592,12 +592,12 @@ fun NowPlayingScreen(
                                                 onClick = { viewModel.updateDsp(state.dspSettings.copy(eqBandsDb = preset.bandsDb), preset) },
                                                 label = { Text(preset.label, style = TabularLabelSmall) },
                                             )
-                        },
-                    )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
+                        },
+                    )
                 } else {
                     val lyrics = state.lyrics
                     if (lyrics.lines.isEmpty()) {
