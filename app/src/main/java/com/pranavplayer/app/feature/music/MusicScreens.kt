@@ -1,5 +1,6 @@
 package com.pranavplayer.app.feature.music
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -14,7 +15,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -119,21 +119,11 @@ import com.pranavplayer.app.core.ui.components.FavoriteHeartBurstButton
 import com.pranavplayer.app.core.ui.components.MorphingPlayPauseButton
 import com.pranavplayer.app.core.ui.components.PranavIconButton
 import com.pranavplayer.app.core.ui.components.WavyAudioSeekbar
-import com.pranavplayer.app.core.ui.motion.FlipCard3D
-import com.pranavplayer.app.core.ui.motion.LocalAnimatedVisibilityScope
-import com.pranavplayer.app.core.ui.motion.LocalSharedTransitionScope
-import com.pranavplayer.app.core.ui.motion.coverflow3D
-import com.pranavplayer.app.core.ui.motion.pressTilt3D
-import com.pranavplayer.app.core.ui.motion.rememberGyroscopeTilt
-import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
-import com.pranavplayer.app.core.ui.motion.scrollReveal3D
-import com.pranavplayer.app.core.ui.shaders.liquidAuroraShader
-import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 import com.pranavplayer.app.core.ui.theme.AnimatedEqualizerBars
 import com.pranavplayer.core.nativebridge.EqPreset
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
-import com.pranavplayer.app.feature.player.AudioAndDspSheetContent
+import com.pranavplayer.app.feature.player.DspEqSheetContent
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -251,8 +241,6 @@ fun MusicLibraryView(
                                         Surface(
                                             modifier = Modifier
                                                 .width(156.dp)
-                                                .coverflow3D(featuredRowState, "feat_$album", maxRotationY = 14f)
-                                                .pressTilt3D(maxTiltDeg = 8f)
                                                 .clip(RoundedCornerShape(18.dp))
                                                 .clickable { onPlayTracks(list, 0, false) },
                                             shape = RoundedCornerShape(18.dp),
@@ -272,7 +260,7 @@ fun MusicLibraryView(
                     }
                     items(albums, key = { it.key }) { (album, list) ->
                         Surface(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).scrollReveal3D().pressTilt3D(maxTiltDeg = 6f).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
@@ -295,7 +283,7 @@ fun MusicLibraryView(
                 LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 152.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(artists, key = { it.key }) { (artist, list) ->
                         Surface(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).scrollReveal3D().pressTilt3D(maxTiltDeg = 6f).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
@@ -331,7 +319,7 @@ private fun MusicTrackList(
             val isActive = track.mediaKey == activeMediaKey
             var menu by remember { mutableStateOf(false) }
             Surface(
-                modifier = Modifier.fillMaxWidth().scrollReveal3D().pressTilt3D(maxTiltDeg = 5f).clip(RoundedCornerShape(14.dp)).clickable { onPlayTracks(tracks, idx, false) },
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPlayTracks(tracks, idx, false) },
                 shape = RoundedCornerShape(14.dp),
                 color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, if (isActive) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
@@ -365,7 +353,6 @@ private fun MusicTrackList(
  * Docked translucent Mini-Player shared across both Video and Music sections.
  * Supports swipe left/right to skip tracks, thin top progress line, and tap to expand Now Playing.
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun DockedMiniPlayer(
     state: MusicPlayerUiState,
@@ -378,30 +365,11 @@ fun DockedMiniPlayer(
     val track = state.currentTrack ?: return
     var swipeAccum by remember { mutableFloatStateOf(0f) }
     val progress = if (state.durationMs > 0L) (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-    val borderTime by rememberShaderTimeSeconds(active = state.isPlaying, speed = 1.0f)
-    val sharedScope = LocalSharedTransitionScope.current
-    val animVisScope = LocalAnimatedVisibilityScope.current
-
-    val artShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_art"), animVisScope) }
-    } else Modifier
-    val titleShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_title"), animVisScope) }
-    } else Modifier
-    val artistShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_artist"), animVisScope) }
-    } else Modifier
-    val playShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_play"), animVisScope) }
-    } else Modifier
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .pressTilt3D(maxTiltDeg = 4f, pressedScale = 0.98f)
             .clip(RoundedCornerShape(16.dp))
-            .prismaticBorderShader(16.dp, 1.3.dp, { borderTime }, enabled = state.isPlaying)
             .clickable(onClick = onExpand)
             .pointerInput(track.mediaKey) {
                 detectHorizontalDragGestures(
@@ -423,18 +391,17 @@ fun DockedMiniPlayer(
                 Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(LocalPranavColors.current.accentGradient))
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                AlbumArtwork(track.albumArtUri, track.title, Modifier.size(42.dp).then(artShared).clip(RoundedCornerShape(10.dp)))
+                AlbumArtwork(track.albumArtUri, track.title, Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = titleShared)
-                    Text(track.artist, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = artistShared)
+                    Text(track.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 AnimatedEqualizerBars(isPlaying = state.isPlaying, modifier = Modifier.padding(end = 6.dp))
                 MorphingPlayPauseButton(
                     isPlaying = state.isPlaying,
                     onClick = onTogglePlayPause,
                     buttonSize = 38.dp,
-                    modifier = playShared,
                 )
                 PranavIconButton(onClick = onSkipNext, size = 38.dp) { Icon(Icons.Rounded.SkipNext, "Next") }
             }
@@ -450,7 +417,7 @@ fun DockedMiniPlayer(
  * - Tap-able Lossless / Codec Quality Pill
  * - Up Next Queue sheet (reorder + remove) + Rust 10-band EQ / Speed / Sleep Timer
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(
     state: MusicPlayerUiState,
@@ -467,38 +434,26 @@ fun NowPlayingScreen(
     var showVocalSlider by remember { mutableStateOf(false) }
     var dragDownY by remember { mutableFloatStateOf(0f) }
 
+    BackHandler(enabled = true) {
+        when {
+            showQueueSheet -> showQueueSheet = false
+            showEqSheet -> showEqSheet = false
+            showSpeedSleepSheet -> showSpeedSleepSheet = false
+            showLyrics -> showLyrics = false
+            artFlipped -> artFlipped = false
+            else -> onCollapse()
+        }
+    }
+
     val lrcPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importLyricsFile(uri)
     }
-
-    val auroraTime by rememberShaderTimeSeconds(active = true, speed = 0.75f)
-    val gyroTilt by rememberGyroscopeTilt(enabled = !showLyrics)
-    val sharedScope = LocalSharedTransitionScope.current
-    val animVisScope = LocalAnimatedVisibilityScope.current
-    val artShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_art"), animVisScope) }
-    } else Modifier
-    val titleShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_title"), animVisScope) }
-    } else Modifier
-    val artistShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_artist"), animVisScope) }
-    } else Modifier
-    val playShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) { Modifier.sharedElement(rememberSharedContentState("now_playing_play"), animVisScope) }
-    } else Modifier
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { translationY = dragDownY.coerceAtLeast(0f) }
-            .liquidAuroraShader(
-                primaryColor = state.ambientPrimary,
-                secondaryColor = state.ambientSecondary,
-                baseColor = Color(0xFF07090D),
-                timeProvider = { auroraTime },
-                audioEnergyProvider = { state.audioEnergy },
-            )
+            .background(Brush.verticalGradient(listOf(state.ambientPrimary.copy(alpha = 0.34f), Color(0xFF090A0D), Color(0xFF090A0D))))
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -546,23 +501,24 @@ fun NowPlayingScreen(
             // Center Area: Artwork OR Interactive Synced .lrc Lyrics
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (!showLyrics) {
-                    FlipCard3D(
-                        flipped = artFlipped,
-                        gyroTilt = gyroTilt,
+                    AnimatedContent(
+                        targetState = artFlipped,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
                         modifier = Modifier
                             .fillMaxWidth(0.84f)
                             .aspectRatio(1f)
                             .pointerInput(Unit) {
                                 detectTapGestures(onDoubleTap = { artFlipped = !artFlipped })
                             },
-                        front = {
+                        label = "art_specs_toggle",
+                    ) { isFlipped ->
+                        if (!isFlipped) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .pressTilt3D(maxTiltDeg = 7f, pressedScale = 0.97f)
-                                    .then(artShared)
+                                    
                                     .clip(RoundedCornerShape(24.dp))
-                                    .prismaticBorderShader(24.dp, 1.5.dp, { auroraTime }, enabled = state.isPlaying),
+,
                             ) {
                                 AlbumArtwork(track.albumArtUri, track.title, Modifier.fillMaxSize())
                                 Surface(
@@ -577,8 +533,7 @@ fun NowPlayingScreen(
                                     Icon(Icons.Rounded.FlipCameraAndroid, "Flip for Specs", tint = Color.White, modifier = Modifier.padding(8.dp).size(18.dp))
                                 }
                             }
-                        },
-                        back = {
+                        } else {
                             Surface(
                                 modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp)).clickable { artFlipped = false },
                                 shape = RoundedCornerShape(24.dp),
@@ -614,8 +569,8 @@ fun NowPlayingScreen(
                                     }
                                 }
                             }
-                        },
-                    )
+                        }
+                    }
                 } else {
                     val lyrics = state.lyrics
                     if (lyrics.lines.isEmpty()) {
@@ -685,8 +640,8 @@ fun NowPlayingScreen(
             // Track title + Favorite
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(track.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = titleShared)
-                    Text("${track.artist} · ${track.album}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = artistShared)
+                    Text(track.title, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${track.artist} · ${track.album}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 FavoriteHeartBurstButton(isFavorite = track.isFavorite, onClick = { viewModel.toggleFavorite(track) })
             }
@@ -720,7 +675,6 @@ fun NowPlayingScreen(
                     buttonSize = 68.dp,
                     containerColor = Color.White,
                     iconColor = Color.Black,
-                    modifier = playShared,
                 )
                 IconButton(onClick = viewModel::skipNext, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(34.dp))
@@ -782,11 +736,9 @@ fun NowPlayingScreen(
         ModalBottomSheet(onDismissRequest = { showEqSheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Shared Rust Audio DSP", style = MaterialTheme.typography.titleLarge)
-                AudioAndDspSheetContent(
-                    audioTracks = emptyList(),
+                DspEqSheetContent(
                     dsp = state.dspSettings,
                     activePreset = state.eqPreset,
-                    onSelectAudioTrack = {},
                     onUpdateDsp = viewModel::updateDsp,
                 )
             }

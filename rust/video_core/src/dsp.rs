@@ -410,8 +410,9 @@ impl DspEngine {
             .zip(output.chunks_exact_mut(out_frame_bytes))
             .take(frame_count)
         {
-            for (dst, &[b0, b1]) in in_frame.iter_mut().take(in_ch).zip(in_chunk.as_chunks::<2>().0.iter()) {
-                let sample = i16::from_le_bytes([b0, b1]);
+            let (in_pairs, _) = in_chunk.as_chunks::<2>();
+            for (dst, pair) in in_frame.iter_mut().take(in_ch).zip(in_pairs.iter()) {
+                let sample = i16::from_le_bytes(*pair);
                 *dst = (sample as f32) / 32768.0;
             }
 
@@ -463,7 +464,8 @@ impl DspEngine {
             // 5. 100%–200% Software Boost + Soft-Clipping Brickwall Limiter
             let total_gain = boost * drc_mult;
             let mut mono_sum = 0.0_f32;
-            for (&w_sample, out_pair) in work_frame.iter().take(out_ch).zip(out_chunk.as_chunks_mut::<2>().0.iter_mut()) {
+            let (out_pairs, _) = out_chunk.as_chunks_mut::<2>();
+            for (&w_sample, out_pair) in work_frame.iter().take(out_ch).zip(out_pairs.iter_mut()) {
                 let limited = Self::soft_limit(w_sample * total_gain);
                 energy_accum += limited * limited;
                 mono_sum += limited;

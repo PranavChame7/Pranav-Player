@@ -15,10 +15,6 @@ data class LocalCrashEntry(
     val stackSummary: String,
 )
 
-/**
- * 100% local crash recorder (zero telemetry) storing only the last 3 crash summaries
- * in app-private storage so users can inspect or copy them in Diagnostics.
- */
 object LocalCrashRecorder {
     private const val FILE_NAME = "last_crashes.json"
     private const val MAX_ENTRIES = 3
@@ -43,8 +39,7 @@ object LocalCrashRecorder {
             stackSummary = throwable.stackTrace.take(8).joinToString("\n") { "  at $it" },
         )
         existing.add(0, entry)
-        val trimmed = existing.take(MAX_ENTRIES)
-        File(context.filesDir, FILE_NAME).writeText(json.encodeToString(trimmed))
+        File(context.filesDir, FILE_NAME).writeText(json.encodeToString(existing.take(MAX_ENTRIES)))
     }
 
     fun readCrashes(context: Context): List<LocalCrashEntry> {

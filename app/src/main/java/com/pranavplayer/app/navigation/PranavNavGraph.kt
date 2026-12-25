@@ -11,15 +11,13 @@ import android.os.Bundle
 import com.pranavplayer.app.core.media.PopupVideoService
 import android.os.Environment
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
@@ -77,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,14 +113,14 @@ import com.pranavplayer.app.core.ui.components.SortAndFilterBottomSheet
 import com.pranavplayer.app.core.ui.components.LiquidSegmentedPill
 import com.pranavplayer.app.core.ui.components.VaultHeaderUnlockTitle
 import com.pranavplayer.app.core.ui.components.VideoActionsBottomSheet
-import com.pranavplayer.app.core.ui.motion.LocalAnimatedVisibilityScope
-import com.pranavplayer.app.core.ui.motion.LocalSharedTransitionScope
 import com.pranavplayer.app.core.ui.motion.PranavMotion
 import com.pranavplayer.app.feature.diagnostics.DiagnosticsScreen
 import com.pranavplayer.app.feature.library.FolderDetailScreen
 import com.pranavplayer.app.feature.library.FoldersTab
 import com.pranavplayer.app.feature.library.LibraryEvent
 import com.pranavplayer.app.feature.library.LibraryViewModel
+import com.pranavplayer.app.feature.library.CinemaTab
+import com.pranavplayer.app.feature.library.SeriesDetailScreen
 import com.pranavplayer.app.feature.library.VideosTab
 import com.pranavplayer.app.feature.library.WatchLogScreen
 import com.pranavplayer.app.feature.music.DockedMiniPlayer
@@ -147,8 +146,8 @@ import kotlinx.coroutines.launch
 enum class AppSection(val label: String) { VIDEO("Video"), MUSIC("Music") }
 
 enum class VideoHomeTab(val label: String, val icon: ImageVector) {
+    CINEMA("Cinema", Icons.Rounded.VideoLibrary),
     FOLDERS("Folders", Icons.Rounded.Folder),
-    VIDEOS("Videos", Icons.Rounded.VideoLibrary),
     WATCH_LOG("Watch Log", Icons.Rounded.History),
     PLAYLISTS("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay),
 }
@@ -156,6 +155,7 @@ enum class VideoHomeTab(val label: String, val icon: ImageVector) {
 object Routes {
     const val HOME = "home"
     const val FOLDER_DETAIL = "folder/{path}/{name}"
+    const val SERIES_DETAIL = "series/{show}"
     const val PLAYLIST_DETAIL = "playlist/{id}/{name}"
     const val WATCH_LOG = "watch_log"
     const val FAVORITES = "favorites"
@@ -167,9 +167,10 @@ object Routes {
     const val DIAGNOSTICS = "diagnostics"
     const val STUDIO = "studio"
     const val GESTURE_GUIDE = "gesture_guide"
-    const val PLAYER = "player?uri={uri}&title={title}&raw={raw}&key={key}&path={path}&hdrs={hdrs}&zero={zero}&vault={vault}"
+    const val PLAYER = "player?uri={uri}&title={title}&raw={raw}&key={key}&path={path}&zero={zero}&vault={vault}&cinema={cinema}"
 
     fun folderDetail(path: String, name: String) = "folder/${Uri.encode(path)}/${Uri.encode(name)}"
+    fun seriesDetail(show: String) = "series/${Uri.encode(show)}"
     fun playlistDetail(id: Long, name: String) = "playlist/$id/${Uri.encode(name)}"
     fun player(
         uri: String,
@@ -177,13 +178,13 @@ object Routes {
         rawName: String,
         key: String,
         absPath: String = "",
-        headersJson: String = "{}",
         fromZero: Boolean = false,
         isVault: Boolean = false,
-    ) = "player?uri=${Uri.encode(uri)}&title=${Uri.encode(title)}&raw=${Uri.encode(rawName)}&key=${Uri.encode(key)}&path=${Uri.encode(absPath)}&hdrs=${Uri.encode(headersJson)}&zero=$fromZero&vault=$isVault"
+        fromCinema: Boolean = false,
+    ) = "player?uri=${Uri.encode(uri)}&title=${Uri.encode(title)}&raw=${Uri.encode(rawName)}&key=${Uri.encode(key)}&path=${Uri.encode(absPath)}&zero=$fromZero&vault=$isVault&cinema=$fromCinema"
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PranavAppRoot(
     externalPlayRequest: Triple<String, String, Boolean>?,
@@ -316,9 +317,8 @@ fun PranavAppRoot(
             val raw = b.getString(PopupVideoService.EXTRA_RAW).orEmpty()
             val k = b.getString(PopupVideoService.EXTRA_KEY).orEmpty()
             val p = b.getString(PopupVideoService.EXTRA_PATH).orEmpty()
-            val h = b.getString(PopupVideoService.EXTRA_HDRS).orEmpty().ifBlank { "{}" }
             if (u.isNotBlank()) {
-                navController.navigate(Routes.player(u, t, raw, k, p, h, fromZero = false))
+                navController.navigate(Routes.player(u, t, raw, k, p, fromZero = false))
             }
         }
     }
@@ -331,7 +331,7 @@ fun PranavAppRoot(
     var showVideoSort by remember { mutableStateOf(false) }
     var showFolderSort by remember { mutableStateOf(false) }
 
-    fun openVideo(v: VideoItem, fromZero: Boolean = false) {
+    fun openVideo(v: VideoItem, fromZero: Boolean = false, fromCinema: Boolean = false) {
         navController.navigate(
             Routes.player(
                 uri = v.uri.toString(),
@@ -340,17 +340,15 @@ fun PranavAppRoot(
                 key = v.mediaKey,
                 absPath = v.absolutePath.orEmpty(),
                 fromZero = fromZero,
+                fromCinema = fromCinema,
             )
         )
     }
 
-    SharedTransitionLayout {
-        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
     NavHost(navController = navController, startDestination = Routes.HOME) {
         composable(Routes.HOME) {
-            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
             var section by rememberSaveable { mutableStateOf(AppSection.VIDEO) }
-            var videoTab by rememberSaveable { mutableStateOf(VideoHomeTab.FOLDERS) }
+            var videoTab by rememberSaveable { mutableStateOf(VideoHomeTab.CINEMA) }
             var musicTab by rememberSaveable { mutableStateOf(MusicSubTab.FOLDERS) }
             var searchOpen by rememberSaveable { mutableStateOf(false) }
             val folderListState = rememberLazyListState()
@@ -359,12 +357,36 @@ fun PranavAppRoot(
             val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
             val activeGesture = libraryState.preferences.vaultSecretGesture
+            var lastBackPressMs by remember { mutableLongStateOf(0L) }
+
+            // Complete System Navigation Back Guard: clears selection -> closes search -> navigates tabs -> double-back to exit
+            BackHandler(enabled = true) {
+                when {
+                    libraryState.isSelectionMode && section == AppSection.VIDEO -> libraryViewModel.clearSelection()
+                    searchOpen -> {
+                        searchOpen = false
+                        libraryViewModel.setSearchQuery("")
+                    }
+                    section == AppSection.MUSIC && musicTab != MusicSubTab.FOLDERS -> musicTab = MusicSubTab.FOLDERS
+                    section == AppSection.MUSIC -> section = AppSection.VIDEO
+                    videoTab != VideoHomeTab.CINEMA -> videoTab = VideoHomeTab.CINEMA
+                    else -> {
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressMs <= 2_000L) {
+                            (context as? Activity)?.finish()
+                        } else {
+                            lastBackPressMs = now
+                            scope.launch { snackbar.showSnackbar("Press Back again to exit") }
+                        }
+                    }
+                }
+            }
 
             val fabExpanded by remember(videoTab) {
                 derivedStateOf {
                     when (videoTab) {
                         VideoHomeTab.FOLDERS -> folderListState.firstVisibleItemIndex == 0 && folderListState.firstVisibleItemScrollOffset < 80
-                        VideoHomeTab.VIDEOS -> if (libraryState.preferences.videoLayoutMode == VideoLayoutMode.GRID) {
+                        VideoHomeTab.CINEMA -> if (libraryState.preferences.videoLayoutMode == VideoLayoutMode.GRID) {
                             videoGridState.firstVisibleItemIndex == 0 && videoGridState.firstVisibleItemScrollOffset < 80
                         } else {
                             videoListState.firstVisibleItemIndex == 0 && videoListState.firstVisibleItemScrollOffset < 80
@@ -407,9 +429,9 @@ fun PranavAppRoot(
                                     IconButton(onClick = { navController.navigate(Routes.WATCH_LOG) }) {
                                         Icon(Icons.Rounded.History, contentDescription = "What I Watched")
                                     }
-                                    if (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.VIDEOS) {
+                                    if (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.CINEMA) {
                                         IconButton(onClick = {
-                                            if (videoTab == VideoHomeTab.FOLDERS) videoTab = VideoHomeTab.VIDEOS
+                                            if (videoTab == VideoHomeTab.FOLDERS) videoTab = VideoHomeTab.CINEMA
                                             searchOpen = !searchOpen
                                             if (!searchOpen) libraryViewModel.setSearchQuery("")
                                         }) { Icon(Icons.Rounded.Search, "Search") }
@@ -465,7 +487,7 @@ fun PranavAppRoot(
                     }
                 },
                 floatingActionButton = {
-                    if (section == AppSection.VIDEO && (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.VIDEOS) && libraryState.hasPermission && !libraryState.isSelectionMode) {
+                    if (section == AppSection.VIDEO && (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.CINEMA) && libraryState.hasPermission && !libraryState.isSelectionMode) {
                         ResumeLastVideoFab(
                             video = libraryState.lastPlayedVideo,
                             cleanTitleMode = libraryState.preferences.cleanTitleMode,
@@ -497,7 +519,7 @@ fun PranavAppRoot(
                             label = "section_switch",
                         ) { activeSection ->
                             if (activeSection == AppSection.VIDEO) {
-                                if (!libraryState.hasPermission && (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.VIDEOS)) {
+                                if (!libraryState.hasPermission && (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.CINEMA)) {
                                     PermissionGateView(
                                         title = "Access Your Media Library",
                                         subtitle = "Pranav Player indexes local videos & music offline with zero ads or telemetry.",
@@ -523,28 +545,27 @@ fun PranavAppRoot(
                                             onResetFolderThumbnail = { folder ->
                                                 libraryViewModel.resetCustomThumbnail("folder:${folder.path}")
                                             },
-                                            onPlayVideo = { openVideo(it) },
+                                            onPlayVideo = { openVideo(it, fromCinema = false) },
                                             onVideoMenu = { activeActionVideo = it },
                                             onToggleSelect = { libraryViewModel.toggleSelection(it.mediaKey) },
                                             onSecretPinchVaultTrigger = { navController.navigate(Routes.VAULT) },
                                         )
-                                        VideoHomeTab.VIDEOS -> VideosTab(
+                                        VideoHomeTab.CINEMA -> CinemaTab(
                                             uiState = libraryState,
                                             searchActive = searchOpen,
                                             listState = videoListState,
-                                            gridState = videoGridState,
                                             onRefresh = libraryViewModel::refresh,
                                             onSearchChange = libraryViewModel::setSearchQuery,
                                             onSearchCommit = libraryViewModel::commitSearchQuery,
-                                            onRemoveRecentSearch = libraryViewModel::removeRecentSearch,
-                                            onSelectFilter = libraryViewModel::updateFilter,
-                                            onPlayVideo = {
-                                                if (libraryState.searchQuery.isNotBlank()) libraryViewModel.commitSearchQuery(libraryState.searchQuery)
-                                                openVideo(it)
-                                            },
+                                            onOpenSeries = { navController.navigate(Routes.seriesDetail(it.showName)) },
+                                            onOpenFolder = { navController.navigate(Routes.folderDetail(it.path, it.name)) },
+                                            onResumeVideo = { openVideo(it) },
+                                            onDismissContinueWatching = libraryViewModel::dismissContinueWatching,
+                                            onPlayVideo = { openVideo(it, fromCinema = true) },
                                             onVideoMenu = { activeActionVideo = it },
                                             onToggleSelect = { libraryViewModel.toggleSelection(it.mediaKey) },
                                         )
+                                        
                                         VideoHomeTab.WATCH_LOG -> WatchLogScreen(
                                             entries = libraryState.watchLog,
                                             onBack = { videoTab = VideoHomeTab.FOLDERS },
@@ -597,14 +618,12 @@ fun PranavAppRoot(
                     }
                 }
             }
-            }
         }
 
         composable(
             route = Routes.FOLDER_DETAIL,
             arguments = listOf(navArgument("path") { type = NavType.StringType }, navArgument("name") { type = NavType.StringType }),
         ) { b ->
-            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
             val path = Uri.decode(b.arguments?.getString("path").orEmpty())
             val name = Uri.decode(b.arguments?.getString("name").orEmpty())
             FolderDetailScreen(
@@ -619,7 +638,21 @@ fun PranavAppRoot(
                 onUpdateSort = { spec, ov -> libraryViewModel.updateVideoSort(spec, path, ov) },
                 onSelectFilter = libraryViewModel::updateFilter,
             )
-            }
+        }
+
+        composable(
+            route = Routes.SERIES_DETAIL,
+            arguments = listOf(navArgument("show") { type = NavType.StringType }),
+        ) { b ->
+            val show = Uri.decode(b.arguments?.getString("show").orEmpty())
+            SeriesDetailScreen(
+                showName = show,
+                series = libraryState.seriesByName(show),
+                cleanTitleMode = libraryState.preferences.cleanTitleMode,
+                onBack = { navController.popBackStack() },
+                onPlayEpisode = { openVideo(it, fromCinema = true) },
+                onVideoMenu = { activeActionVideo = it },
+            )
         }
 
         composable(Routes.WATCH_LOG) {
@@ -681,9 +714,7 @@ fun PranavAppRoot(
                     fadeOut()
             },
         ) {
-            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                NowPlayingScreen(state = musicState, viewModel = musicViewModel, onCollapse = { navController.popBackStack() })
-            }
+            NowPlayingScreen(state = musicState, viewModel = musicViewModel, onCollapse = { navController.popBackStack() })
         }
 
         composable(Routes.SETTINGS) {
@@ -727,25 +758,24 @@ fun PranavAppRoot(
                 navArgument("raw") { type = NavType.StringType; defaultValue = "Video" },
                 navArgument("key") { type = NavType.StringType; defaultValue = "" },
                 navArgument("path") { type = NavType.StringType; defaultValue = "" },
-                navArgument("hdrs") { type = NavType.StringType; defaultValue = "{}" },
                 navArgument("zero") { type = NavType.BoolType; defaultValue = false },
                 navArgument("vault") { type = NavType.BoolType; defaultValue = false },
+                navArgument("cinema") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { b ->
-            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
             val uri = Uri.decode(b.arguments?.getString("uri").orEmpty())
             val title = Uri.decode(b.arguments?.getString("title").orEmpty())
             val raw = Uri.decode(b.arguments?.getString("raw").orEmpty())
             val key = Uri.decode(b.arguments?.getString("key").orEmpty())
             val absPath = Uri.decode(b.arguments?.getString("path").orEmpty()).takeIf { it.isNotBlank() }
-            val hdrs = Uri.decode(b.arguments?.getString("hdrs").orEmpty()).ifBlank { "{}" }
             val zero = b.arguments?.getBoolean("zero") ?: false
             val isVault = b.arguments?.getBoolean("vault") ?: false
+            val fromCinema = b.arguments?.getBoolean("cinema") ?: false
+            val currentVideoObj = remember(libraryState.allVideos, key) {
+                libraryState.allVideos.firstOrNull { it.mediaKey == key }
+            }
             val folderSiblings = remember(libraryState.allVideos, key, isVault) {
-                if (isVault) emptyList() else {
-                    val cur = libraryState.allVideos.firstOrNull { it.mediaKey == key }
-                    if (cur != null) libraryState.videosInFolder(cur.folderPath) else emptyList()
-                }
+                if (isVault) emptyList() else libraryState.orderedSiblingsFor(key)
             }
             val siblingIdx = remember(folderSiblings, key) { folderSiblings.indexOfFirst { it.mediaKey == key } }
             val nextVideo = remember(folderSiblings, siblingIdx) {
@@ -758,7 +788,14 @@ fun PranavAppRoot(
                 rawFileName = raw,
                 mediaKey = key,
                 absolutePath = absPath,
-                headersJson = hdrs,
+                showName = currentVideoObj?.showName,
+                nextEpisodeLabel = nextVideo?.episodePill ?: nextVideo?.cleanTitle,
+                fallbackDurationMs = currentVideoObj?.durationMs ?: 0L,
+                initialWidth = currentVideoObj?.width ?: 0,
+                initialHeight = currentVideoObj?.height ?: 0,
+                isSeriesEpisode = currentVideoObj?.isSeriesEpisode == true,
+                hasMovieYearTag = currentVideoObj?.year != null,
+                openedFromCinemaTab = fromCinema,
                 startFromZero = zero,
                 isVaultItem = isVault,
                 siblingUris = folderSiblings.map { Triple(it.uri.toString(), it.effectiveTitle(libraryState.preferences.cleanTitleMode), it.mediaKey) },
@@ -777,9 +814,6 @@ fun PranavAppRoot(
                 },
                 onBack = { navController.popBackStack() },
             )
-            }
-        }
-    }
         }
     }
 

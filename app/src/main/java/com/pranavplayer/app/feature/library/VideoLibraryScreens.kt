@@ -1,7 +1,7 @@
 package com.pranavplayer.app.feature.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -112,6 +112,7 @@ import com.pranavplayer.app.core.datastore.VideoSortField
 import com.pranavplayer.app.core.media.DirectoryTreeNode
 import com.pranavplayer.app.core.media.FolderItem
 import com.pranavplayer.app.core.media.FormatUtils
+import com.pranavplayer.app.core.media.SeriesGroup
 import com.pranavplayer.app.core.media.VideoItem
 import com.pranavplayer.app.core.ui.components.EmptyStateView
 import com.pranavplayer.app.core.ui.components.FolderCollageThumbnail
@@ -121,18 +122,11 @@ import com.pranavplayer.app.core.ui.components.MediaThumbnail
 import com.pranavplayer.app.core.ui.components.MetadataPill
 import com.pranavplayer.app.core.ui.components.SortAndFilterBottomSheet
 import com.pranavplayer.app.core.ui.components.VideoThumbnailBox
-import com.pranavplayer.app.core.ui.motion.LocalAnimatedVisibilityScope
-import com.pranavplayer.app.core.ui.motion.LocalSharedTransitionScope
-import com.pranavplayer.app.core.ui.motion.coverflow3D
-import com.pranavplayer.app.core.ui.motion.pressTilt3D
-import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
-import com.pranavplayer.app.core.ui.motion.scrollReveal3D
-import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ContinueWatchingCarousel(
     items: List<VideoItem>,
@@ -144,9 +138,6 @@ fun ContinueWatchingCarousel(
     if (items.isEmpty()) return
     val rowState = rememberLazyListState()
     val snapFling = rememberSnapFlingBehavior(lazyListState = rowState)
-    val shaderTime by rememberShaderTimeSeconds(active = true, speed = 0.85f)
-    val sharedScope = LocalSharedTransitionScope.current
-    val animVisScope = LocalAnimatedVisibilityScope.current
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -164,69 +155,52 @@ fun ContinueWatchingCarousel(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(items, key = { it.mediaKey }) { video ->
-                val isLeadHero = items.firstOrNull()?.mediaKey == video.mediaKey
-                val sharedMod = if (sharedScope != null && animVisScope != null) {
-                    with(sharedScope) {
-                        Modifier.sharedElement(
-                            sharedContentState = rememberSharedContentState(key = "hero_${video.mediaKey}"),
-                            animatedVisibilityScope = animVisScope,
-                        )
-                    }
-                } else Modifier
-                Surface(
+                Column(
                     modifier = Modifier
-                        .width(276.dp)
-                        .aspectRatio(16f / 9f)
-                        .coverflow3D(rowState, video.mediaKey, maxRotationY = 16f)
-                        .pressTilt3D(maxTiltDeg = 8f)
-                        .then(sharedMod)
-                        .clip(RoundedCornerShape(18.dp))
-                        .prismaticBorderShader(18.dp, 1.5.dp, { shaderTime }, enabled = isLeadHero)
+                        .width(248.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onResume(video) },
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    ) {
                         MediaThumbnail(video.uri, video.effectiveTitle(cleanTitleMode), Modifier.fillMaxSize(), customImagePath = video.customThumbnailPath)
-                        Box(
-                            Modifier.fillMaxSize().background(
-                                Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.90f))
-                            )
-                        )
-                        Row(Modifier.align(Alignment.TopStart).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            video.episodePill?.let { MetadataPill(it, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary) }
-                            video.resolutionBadge?.let { MetadataPill(it, Color.Black.copy(alpha = 0.7f), Color.White) }
-                        }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .size(26.dp)
+                                .padding(6.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.62f))
+                                .background(Color.Black.copy(alpha = 0.65f))
                                 .clickable { onDismiss(video) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Close, "Dismiss", tint = Color.White, modifier = Modifier.size(14.dp))
                         }
-                        Row(
-                            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(video.effectiveTitle(cleanTitleMode), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(FormatUtils.formatRemaining(video.durationMs, video.positionMs), style = TabularLabelSmall, color = Color.White.copy(alpha = 0.8f))
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(34.dp)) {
-                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp)) }
-                            }
-                        }
-                        Box(Modifier.fillMaxWidth().height(3.5.dp).align(Alignment.BottomCenter).background(Color.White.copy(alpha = 0.18f))) {
-                            Box(Modifier.fillMaxWidth(video.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(LocalPranavColors.current.accentGradient))
+                        // Overlay 1: Clean remaining time pill
+                        MetadataPill(
+                            text = FormatUtils.formatRemaining(video.durationMs, video.positionMs),
+                            containerColor = Color.Black.copy(alpha = 0.78f),
+                            contentColor = Color.White,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp, vertical = 7.dp),
+                        )
+                        // Overlay 2: Slim 3dp VLC-orange progress bar
+                        Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter).background(LocalPranavColors.current.progressTrack)) {
+                            Box(Modifier.fillMaxWidth(video.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
                         }
                     }
+                    Text(
+                        text = video.effectiveTitle(cleanTitleMode),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -253,6 +227,10 @@ fun FoldersTab(
     modifier: Modifier = Modifier,
 ) {
     var currentTreePath by remember { mutableStateOf("") }
+
+    BackHandler(enabled = uiState.preferences.folderViewMode == FolderViewMode.TREE && currentTreePath.isNotEmpty()) {
+        currentTreePath = currentTreePath.substringBeforeLast('/', "")
+    }
     var pinchScaleAccum by remember { mutableFloatStateOf(1f) }
     val haptics = LocalHapticFeedback.current
     val pinchEnabled = uiState.preferences.vaultSecretGesture == VaultSecretGesture.TWO_FINGER_PINCH_OUT
@@ -354,7 +332,6 @@ private fun DirectoryBreadcrumbBar(currentPath: String, onNavigateTo: (String) -
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun FolderCard(
     folder: FolderItem,
@@ -367,22 +344,10 @@ fun FolderCard(
 ) {
     val colors = LocalPranavColors.current
     var menu by remember { mutableStateOf(false) }
-    val sharedScope = LocalSharedTransitionScope.current
-    val animVisScope = LocalAnimatedVisibilityScope.current
-    val sharedCoverMod = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) {
-            Modifier.sharedBounds(
-                sharedContentState = rememberSharedContentState(key = "folder_cover_${folder.path}"),
-                animatedVisibilityScope = animVisScope,
-            )
-        }
-    } else Modifier
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .scrollReveal3D()
-            .pressTilt3D(maxTiltDeg = 6f)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
@@ -538,7 +503,7 @@ fun VideosTab(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DetailedVideoRow(
     video: VideoItem,
@@ -552,21 +517,9 @@ fun DetailedVideoRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    val sharedScope = LocalSharedTransitionScope.current
-    val animVisScope = LocalAnimatedVisibilityScope.current
-    val thumbShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) {
-            Modifier.sharedElement(
-                sharedContentState = rememberSharedContentState(key = "video_thumb_${video.mediaKey}"),
-                animatedVisibilityScope = animVisScope,
-            )
-        }
-    } else Modifier
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .scrollReveal3D()
-            .pressTilt3D(maxTiltDeg = 6f)
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
             onClick = onClick,
@@ -580,7 +533,7 @@ fun DetailedVideoRow(
             if (selectionMode) {
                 Icon(if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp).size(22.dp))
             }
-            VideoThumbnailBox(video, Modifier.width(126.dp).then(thumbShared))
+            VideoThumbnailBox(video, Modifier.width(126.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(highlightedText(video.effectiveTitle(cleanTitleMode), highlightQuery, MaterialTheme.colorScheme.primary), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -634,7 +587,7 @@ fun CompactVideoRow(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GridVideoCard(
     video: VideoItem,
@@ -647,21 +600,9 @@ fun GridVideoCard(
     onMoreClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val sharedScope = LocalSharedTransitionScope.current
-    val animVisScope = LocalAnimatedVisibilityScope.current
-    val gridThumbShared = if (sharedScope != null && animVisScope != null) {
-        with(sharedScope) {
-            Modifier.sharedElement(
-                sharedContentState = rememberSharedContentState(key = "video_thumb_${video.mediaKey}"),
-                animatedVisibilityScope = animVisScope,
-            )
-        }
-    } else Modifier
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .scrollReveal3D()
-            .pressTilt3D(maxTiltDeg = 7f)
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
             onClick = onClick,
@@ -673,7 +614,7 @@ fun GridVideoCard(
     ) {
         Column(Modifier.padding(8.dp)) {
             Box {
-                VideoThumbnailBox(video, Modifier.fillMaxWidth().then(gridThumbShared))
+                VideoThumbnailBox(video, Modifier.fillMaxWidth())
                 if (selectionMode) {
                     Icon(if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, tint = if (isSelected) MaterialTheme.colorScheme.primary else Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).size(20.dp))
                 }
@@ -690,7 +631,7 @@ fun GridVideoCard(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolderDetailScreen(
     folderPath: String,
@@ -715,13 +656,6 @@ fun FolderDetailScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    val sharedScope = LocalSharedTransitionScope.current
-                    val animVisScope = LocalAnimatedVisibilityScope.current
-                    val mod = if (sharedScope != null && animVisScope != null) {
-                        with(sharedScope) {
-                            Modifier.sharedBounds(rememberSharedContentState(key = "folder_cover_$folderPath"), animVisScope)
-                        }
-                    } else Modifier
                     Text(folderName, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = mod)
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
@@ -994,4 +928,434 @@ private fun findTreeNode(root: DirectoryTreeNode, target: String): DirectoryTree
     if (target.isBlank() || root.path == target) return root
     for (c in root.subFolders) if (target == c.path || target.startsWith("${c.path}/")) return findTreeNode(c, target)
     return null
+}
+
+
+private enum class CinemaShelfFilter(val label: String) {
+    ALL("All"),
+    MOVIES("Movies"),
+    WEB_SERIES("Web Series"),
+    FOLDERS("Folders"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CinemaTab(
+    uiState: LibraryUiState,
+    searchActive: Boolean,
+    listState: LazyListState,
+    onRefresh: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onSearchCommit: (String) -> Unit,
+    onOpenSeries: (SeriesGroup) -> Unit,
+    onOpenFolder: (FolderItem) -> Unit,
+    onResumeVideo: (VideoItem) -> Unit,
+    onDismissContinueWatching: (VideoItem) -> Unit,
+    onPlayVideo: (VideoItem) -> Unit,
+    onVideoMenu: (VideoItem) -> Unit,
+    onToggleSelect: (VideoItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var shelf by remember { mutableStateOf(CinemaShelfFilter.ALL) }
+    val cleanMode = uiState.preferences.cleanTitleMode
+    val q = uiState.searchQuery.trim()
+
+    val filteredSeries = remember(uiState.webSeries, q) {
+        if (q.isBlank()) uiState.webSeries
+        else uiState.webSeries.filter { s ->
+            s.showName.contains(q, true) || s.episodes.any { it.displayName.contains(q, true) }
+        }
+    }
+    val filteredMovies = remember(uiState.standaloneMovies, q) {
+        if (q.isBlank()) uiState.standaloneMovies
+        else uiState.standaloneMovies.filter { v ->
+            v.cleanTitle.contains(q, true) || v.cinemaTitle.contains(q, true) || v.displayName.contains(q, true)
+        }
+    }
+
+    PullToRefreshBox(isRefreshing = uiState.isRefreshing, onRefresh = onRefresh, modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 8.dp, bottom = 148.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (searchActive) {
+                item(key = "cinema_search") {
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = { Text("Search movies, web series & episodes…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchChange("") }) { Icon(Icons.Rounded.Close, "Clear") }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    )
+                }
+            }
+
+            item(key = "cinema_shelf_pills") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(CinemaShelfFilter.entries, key = { it.name }) { f ->
+                        FilterChip(
+                            selected = shelf == f,
+                            onClick = { shelf = f },
+                            label = { Text(f.label, fontWeight = if (shelf == f) FontWeight.SemiBold else FontWeight.Normal) },
+                        )
+                    }
+                }
+            }
+
+            if (shelf == CinemaShelfFilter.ALL && uiState.continueWatching.isNotEmpty() && q.isBlank()) {
+                item(key = "cinema_continue") {
+                    ContinueWatchingCarousel(
+                        items = uiState.continueWatching,
+                        cleanTitleMode = cleanMode,
+                        onResume = onResumeVideo,
+                        onDismiss = onDismissContinueWatching,
+                    )
+                }
+            }
+
+            when (shelf) {
+                CinemaShelfFilter.ALL -> {
+                    if (filteredSeries.isNotEmpty()) {
+                        item(key = "hdr_series") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Web Series", style = MaterialTheme.typography.titleMedium)
+                                Text("${filteredSeries.size} show${if (filteredSeries.size == 1) "" else "s"}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        items(filteredSeries, key = { "series_${it.showName}" }) { series ->
+                            SeriesCard(
+                                series = series,
+                                onOpenSeries = { onOpenSeries(series) },
+                                onResumeEpisode = { onPlayVideo(series.resumeEpisode) },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+
+                    if (filteredMovies.isNotEmpty()) {
+                        item(key = "hdr_movies") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Movies & Videos", style = MaterialTheme.typography.titleMedium)
+                                Text("${filteredMovies.size}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        items(filteredMovies, key = { "mov_${it.mediaKey}" }) { video ->
+                            CinemaVideoListRow(
+                                video = video,
+                                cleanTitleMode = cleanMode,
+                                isSelected = video.mediaKey in uiState.selectedMediaKeys,
+                                onClick = {
+                                    if (uiState.isSelectionMode) onToggleSelect(video)
+                                    else {
+                                        if (q.isNotBlank()) onSearchCommit(q)
+                                        onPlayVideo(video)
+                                    }
+                                },
+                                onLongClick = { onToggleSelect(video) },
+                                onMenu = { onVideoMenu(video) },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+
+                    if (filteredSeries.isEmpty() && filteredMovies.isEmpty() && !uiState.isLoading) {
+                        item(key = "cinema_empty") {
+                            EmptyStateView(Icons.Rounded.Movie, "No Movies or Web Series", "Local videos on your device will appear here organized cleanly.", "Scan Again", onRefresh)
+                        }
+                    }
+                }
+                CinemaShelfFilter.MOVIES -> {
+                    if (filteredMovies.isEmpty()) {
+                        item(key = "no_movies") {
+                            EmptyStateView(Icons.Rounded.Movie, "No Standalone Movies", "Standalone movies and clips appear here.", "Show All", { shelf = CinemaShelfFilter.ALL })
+                        }
+                    } else {
+                        items(filteredMovies, key = { "only_mov_${it.mediaKey}" }) { video ->
+                            CinemaVideoListRow(
+                                video = video,
+                                cleanTitleMode = cleanMode,
+                                isSelected = video.mediaKey in uiState.selectedMediaKeys,
+                                onClick = { if (uiState.isSelectionMode) onToggleSelect(video) else onPlayVideo(video) },
+                                onLongClick = { onToggleSelect(video) },
+                                onMenu = { onVideoMenu(video) },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                }
+                CinemaShelfFilter.WEB_SERIES -> {
+                    if (filteredSeries.isEmpty()) {
+                        item(key = "no_series") {
+                            EmptyStateView(Icons.Rounded.Tv, "No Web Series Detected", "Episodes named with S01E01 or Ep 01 automatically group into Series cards here.", "Show All", { shelf = CinemaShelfFilter.ALL })
+                        }
+                    } else {
+                        items(filteredSeries, key = { "only_ser_${it.showName}" }) { series ->
+                            SeriesCard(
+                                series = series,
+                                onOpenSeries = { onOpenSeries(series) },
+                                onResumeEpisode = { onPlayVideo(series.resumeEpisode) },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+                }
+                CinemaShelfFilter.FOLDERS -> {
+                    items(uiState.folders, key = { "cf_${it.path}" }) { folder ->
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenFolder(folder) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                FolderCollageThumbnail(folder.previewUris, Modifier.size(64.dp), customImagePath = folder.customThumbnailPath)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(folder.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${folder.videoCount} videos · ${FormatUtils.formatFileSize(folder.totalSizeBytes)}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SeriesCard(
+    series: SeriesGroup,
+    onOpenSeries: () -> Unit,
+    onResumeEpisode: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onOpenSeries),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(126.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                MediaThumbnail(series.posterUri, series.showName, Modifier.fillMaxSize(), customImagePath = series.customThumbnailPath)
+                MetadataPill(
+                    text = "${series.totalEpisodes} Ep",
+                    containerColor = Color.Black.copy(alpha = 0.78f),
+                    contentColor = Color.White,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(series.showName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = "${series.totalEpisodes} Episodes · ${series.watchedCount} / ${series.totalEpisodes} watched",
+                    style = TabularLabelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    onClick = onResumeEpisode,
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                        Text("Resume ${series.resumeLabel}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CinemaVideoListRow(
+    video: VideoItem,
+    cleanTitleMode: Boolean,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val metaLine = remember(video) {
+        listOfNotNull(
+            video.resolutionBadge,
+            video.videoCodecBadge,
+            FormatUtils.formatFileSize(video.sizeBytes),
+        ).joinToString(" · ")
+    }
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            VideoThumbnailBox(video = video, modifier = Modifier.width(128.dp), showBadges = false)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = video.effectiveTitle(cleanTitleMode),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(metaLine, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (video.isWatched) {
+                    Text("Watched", style = TabularLabelSmall, color = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+            IconButton(onClick = onMenu, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SeriesDetailScreen(
+    showName: String,
+    series: SeriesGroup?,
+    cleanTitleMode: Boolean,
+    onBack: () -> Unit,
+    onPlayEpisode: (VideoItem) -> Unit,
+    onVideoMenu: (VideoItem) -> Unit,
+) {
+    val seasons = series?.seasons.orEmpty()
+    var selectedSeason by remember(showName, seasons) {
+        mutableStateOf(series?.resumeEpisode?.season ?: seasons.firstOrNull() ?: 1)
+    }
+    val seasonEpisodes = remember(series, selectedSeason) {
+        series?.episodes?.filter { (it.season ?: 1) == selectedSeason }.orEmpty()
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(showName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        series?.let {
+                            Text("${it.watchedCount} / ${it.totalEpisodes} watched", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { padding ->
+        if (series == null) {
+            EmptyStateView(Icons.Rounded.Tv, "Series Not Found", "Episodes for this show are no longer available.", modifier = Modifier.padding(padding))
+            return@Scaffold
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "resume_banner") {
+                Button(
+                    onClick = { onPlayEpisode(series.resumeEpisode) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Resume ${series.resumeLabel}")
+                }
+            }
+
+            if (seasons.size > 1) {
+                item(key = "season_chips") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(seasons, key = { it }) { s ->
+                            FilterChip(
+                                selected = selectedSeason == s,
+                                onClick = { selectedSeason = s },
+                                label = { Text("Season $s") },
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(seasonEpisodes, key = { it.mediaKey }) { ep ->
+                val epLabel = ep.episodePill ?: "Episode"
+                val meta = listOfNotNull(epLabel, ep.resolutionBadge, ep.videoCodecBadge, FormatUtils.formatFileSize(ep.sizeBytes)).joinToString(" · ")
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPlayEpisode(ep) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VideoThumbnailBox(video = ep, modifier = Modifier.width(124.dp), showBadges = false)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(ep.effectiveTitle(cleanTitleMode), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(meta, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (ep.isWatched) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(14.dp))
+                                    Text("Watched", style = TabularLabelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                }
+                            }
+                        }
+                        IconButton(onClick = { onVideoMenu(ep) }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

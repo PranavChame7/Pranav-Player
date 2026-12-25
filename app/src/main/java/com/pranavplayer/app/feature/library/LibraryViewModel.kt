@@ -36,6 +36,7 @@ import com.pranavplayer.app.core.media.StealthVaultManager
 import com.pranavplayer.app.core.media.ActiveMediaEngine
 import com.pranavplayer.app.core.media.RuntimeEngineCoordinator
 import com.pranavplayer.app.core.media.ThumbnailManager
+import com.pranavplayer.app.core.media.SeriesGroup
 import com.pranavplayer.app.core.media.VideoItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +76,8 @@ data class LibraryUiState(
     val directoryTree: DirectoryTreeNode = DirectoryTreeNode("", "Storage", emptyList(), emptyList(), 0, 0L, 0, emptyList()),
     val allVideos: List<VideoItem> = emptyList(),
     val filteredVideos: List<VideoItem> = emptyList(),
+    val webSeries: List<SeriesGroup> = emptyList(),
+    val standaloneMovies: List<VideoItem> = emptyList(),
     val watchLog: List<WatchLogEntity> = emptyList(),
     val playlists: List<PlaylistWithCount> = emptyList(),
     val searchQuery: String = "",
@@ -88,9 +91,20 @@ data class LibraryUiState(
         return LibrarySorter.applyFilterAndSort(allVideos.filter { it.folderPath == folderPath }, preferences.activeFilter, sort)
     }
 
+    fun seriesByName(showName: String): SeriesGroup? =
+        webSeries.firstOrNull { it.showName.equals(showName, ignoreCase = true) }
+
+    fun orderedSiblingsFor(mediaKey: String): List<VideoItem> {
+        val current = allVideos.firstOrNull { it.mediaKey == mediaKey } ?: return emptyList()
+        if (current.isSeriesEpisode) {
+            val grp = seriesByName(current.showName ?: current.cleanTitle)
+            if (grp != null) return grp.episodes
+        }
+        return videosInFolder(current.folderPath)
+    }
+
     fun nextVideoAfter(mediaKey: String): VideoItem? {
-        val current = allVideos.firstOrNull { it.mediaKey == mediaKey } ?: return null
-        val siblings = videosInFolder(current.folderPath)
+        val siblings = orderedSiblingsFor(mediaKey)
         val idx = siblings.indexOfFirst { it.mediaKey == mediaKey }
         return if (idx in 0 until siblings.lastIndex) siblings[idx + 1] else null
     }
@@ -170,6 +184,40 @@ object LibrarySorter {
             )
         }
         return freeze(root)
+    }
+
+    /**
+     * Groups Web Series episodes cleanly by normalized show name, ordering episodes by (season, episode),
+     * computing watched progress, and selecting the best 1-tap resume episode.
+     */
+    fun groupWebSeries(videos: List<VideoItem>): List<SeriesGroup> {
+        val seriesVideos = videos.filter { it.isSeriesEpisode }
+        return seriesVideos
+            .groupBy { (it.showName ?: it.cleanTitle).trim().lowercase() }
+            .values
+            .map { rawEps ->
+                val sorted = rawEps.sortedWith(
+                    compareBy<VideoItem>({ it.season ?: 1 }, { it.episode ?: Int.MAX_VALUE }, { it.displayName.lowercase() })
+                )
+                val displayShow = sorted.firstNotNullOfOrNull { it.showName?.takeIf(String::isNotBlank) }
+                    ?: sorted.first().cleanTitle
+                val seasons = sorted.map { it.season ?: 1 }.distinct().sorted()
+                val watchedCount = sorted.count { it.isWatched }
+                val resumeEp = sorted.filter { it.isInProgress }.maxByOrNull { it.lastPlayedAt }
+                    ?: sorted.firstOrNull { !it.isWatched }
+                    ?: sorted.first()
+                SeriesGroup(
+                    showName = displayShow,
+                    episodes = sorted,
+                    seasons = seasons,
+                    watchedCount = watchedCount,
+                    resumeEpisode = resumeEp,
+                    posterUri = resumeEp.uri,
+                    customThumbnailPath = resumeEp.customThumbnailPath,
+                )
+            }
+            .sortedWith(compareByDescending<SeriesGroup> { g -> g.episodes.maxOfOrNull { it.lastPlayedAt } ?: 0L }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.showName })
     }
 }
 

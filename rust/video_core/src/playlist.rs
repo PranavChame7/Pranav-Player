@@ -29,7 +29,6 @@ fn extract_attr(line: &str, key: &str) -> Option<String> {
     if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
 }
 
-/// Parses local `.m3u` / `.m3u8` playlists strictly offline, ignoring remote network URLs.
 pub fn parse_m3u(content: &str) -> Vec<PlaylistEntry> {
     let mut entries = Vec::new();
     let mut pending_title: Option<String> = None;
@@ -94,9 +93,7 @@ pub fn parse_m3u(content: &str) -> Vec<PlaylistEntry> {
 pub fn export_m3u(entries: &[PlaylistEntry]) -> String {
     let mut out = String::from("#EXTM3U\n");
     for e in entries {
-        if is_remote_url(&e.url) || e.url.trim().is_empty() {
-            continue;
-        }
+        if is_remote_url(&e.url) || e.url.trim().is_empty() { continue; }
         out.push_str(&format!("#EXTINF:{},{}\n{}\n", e.duration_secs, e.title.replace('\n', " "), e.url.trim()));
     }
     out

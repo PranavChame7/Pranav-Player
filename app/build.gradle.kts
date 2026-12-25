@@ -34,8 +34,8 @@ android {
         applicationId = "com.pranavplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 42
+        versionName = "4.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -88,14 +88,7 @@ android {
             useLegacyPackaging = false
         }
         resources {
-            excludes += setOf(
-                "/META-INF/{AL2.0,LGPL2.1}",
-                "/META-INF/versions/9/OSGI-INF/MANIFEST.MF",
-                "/META-INF/DEPENDENCIES",
-                "/META-INF/LICENSE*",
-                "/META-INF/NOTICE*",
-                "/META-INF/*.kotlin_module",
-            )
+            excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
         }
     }
 

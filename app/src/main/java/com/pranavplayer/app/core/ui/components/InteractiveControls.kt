@@ -74,11 +74,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.pranavplayer.app.core.datastore.VaultSecretGesture
 import com.pranavplayer.app.core.media.ChapterMarker
-import com.pranavplayer.app.core.ui.motion.LocalPranavMotionConfig
 import com.pranavplayer.app.core.ui.motion.PranavHaptics
 import com.pranavplayer.app.core.ui.motion.PranavMotion
-import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
-import com.pranavplayer.app.core.ui.shaders.shockwaveRippleShader
+import com.pranavplayer.app.core.ui.motion.rememberWavePhase
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlinx.coroutines.delay
@@ -115,7 +113,6 @@ fun PranavGlowButton(
         modifier = modifier
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(shape)
-            .shockwaveRippleShader({ tapOrigin }, { rippleProgress.value }, accentColor)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
@@ -231,7 +228,6 @@ fun MorphingPlayPauseButton(
             .size(buttonSize)
             .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
             .clip(RoundedCornerShape(percent = cornerPercent))
-            .shockwaveRippleShader({ tapCenter }, { pulseProgress.value }, LocalPranavColors.current.accentCyan)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = { pos ->
@@ -452,7 +448,7 @@ fun WavyAudioSeekbar(
 
     val waveAmp by animateFloatAsState(if (isPlaying && !isDragging) 3.2f else 0f, PranavMotion.effectDefault(), label = "waveAmp")
     val thumbRadius by animateDpAsState(if (isDragging) 9.dp else 6.dp, PranavMotion.spatialBouncy(), label = "thumbR")
-    val shaderTime by rememberShaderTimeSeconds(active = isPlaying && !isDragging, speed = 3.2f)
+    val shaderTime by rememberWavePhase(active = isPlaying && !isDragging, speed = 3.2f)
     val colors = LocalPranavColors.current
 
     Canvas(
@@ -538,13 +534,16 @@ fun GlowingVideoSeekbar(
 ) {
     val view = LocalView.current
     var isDragging by remember { mutableStateOf(false) }
+    var dragTargetMs by remember { mutableLongStateOf(0L) }
     var lastChapterIdx by remember { mutableIntStateOf(-1) }
+    val hasValidDuration = durationMs > 0L
     val safeDur = durationMs.coerceAtLeast(1L)
-    val frac = (positionMs.toFloat() / safeDur).coerceIn(0f, 1f)
+    val displayedMs = if (isDragging) dragTargetMs else positionMs
+    val frac = if (hasValidDuration) (displayedMs.toFloat() / safeDur).coerceIn(0f, 1f) else 0f
 
     val trackThickness by animateDpAsState(if (isDragging) 7.dp else 4.dp, PranavMotion.spatialSnappy(), label = "vidTrack")
-    val thumbRadius by animateDpAsState(if (isDragging) 10.dp else 6.5.dp, PranavMotion.spatialBouncy(), label = "vidThumb")
-    val colors = LocalPranavColors.current
+    val thumbRadius by animateDpAsState(if (isDragging) 9.5.dp else 6.5.dp, PranavMotion.spatialBouncy(), label = "vidThumb")
+    val accent = MaterialTheme.colorScheme.primary
 
     fun checkChapterHaptic(ms: Long) {
         if (chapters.isEmpty()) return
@@ -558,33 +557,50 @@ fun GlowingVideoSeekbar(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(34.dp)
-            .pointerInput(safeDur, chapters) {
+            .height(48.dp)
+            .pointerInput(durationMs, chapters) {
                 detectTapGestures { offset ->
-                    val target = ((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * safeDur).toLong()
+                    val target = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
+                        fraction = offset.x / size.width.coerceAtLeast(1),
+                        safeDurationMs = durationMs,
+                    ) ?: return@detectTapGestures
                     PranavHaptics.lightTap(view)
                     onScrubEnd(target)
                 }
             }
-            .pointerInput(safeDur, chapters) {
+            .pointerInput(durationMs, chapters) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
+                        val target = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
+                            fraction = offset.x / size.width.coerceAtLeast(1),
+                            safeDurationMs = durationMs,
+                        ) ?: return@detectHorizontalDragGestures
                         isDragging = true
-                        val target = ((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * safeDur).toLong()
+                        dragTargetMs = target
                         lastChapterIdx = chapters.indexOfLast { it.startMs <= target }
                         onScrubStart(target)
                     },
                     onDragEnd = {
-                        isDragging = false
-                        onScrubEnd(positionMs)
+                        if (isDragging) {
+                            val finalTarget = dragTargetMs
+                            isDragging = false
+                            onScrubEnd(finalTarget)
+                        }
                     },
                     onDragCancel = {
-                        isDragging = false
-                        onScrubEnd(positionMs)
+                        if (isDragging) {
+                            isDragging = false
+                            onScrubEnd(positionMs.coerceAtLeast(0L))
+                        }
                     },
                     onHorizontalDrag = { change, _ ->
+                        if (!isDragging) return@detectHorizontalDragGestures
                         change.consume()
-                        val target = ((change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f) * safeDur).toLong()
+                        val target = com.pranavplayer.app.feature.player.PlayerSeekMath.computeScrubTargetMs(
+                            fraction = change.position.x / size.width.coerceAtLeast(1),
+                            safeDurationMs = durationMs,
+                        ) ?: return@detectHorizontalDragGestures
+                        dragTargetMs = target
                         checkChapterHaptic(target)
                         onScrubMove(target)
                     },
@@ -597,30 +613,30 @@ fun GlowingVideoSeekbar(
         val activeX = w * frac
         val strokePx = trackThickness.toPx()
 
-        // Background track
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.25f),
+            color = Color.White.copy(alpha = 0.28f),
             topLeft = Offset(0f, cy - strokePx / 2f),
             size = Size(w, strokePx),
             cornerRadius = CornerRadius(strokePx, strokePx),
         )
-        // Cyan-to-Violet glowing progress bar
         if (activeX > 1f) {
             drawRoundRect(
-                brush = colors.accentGradient,
+                color = accent,
                 topLeft = Offset(0f, cy - strokePx / 2f),
                 size = Size(activeX, strokePx),
                 cornerRadius = CornerRadius(strokePx, strokePx),
             )
         }
-        // MKV chapter ticks
-        chapters.forEach { ch ->
-            val cx = w * (ch.startMs.toFloat() / safeDur).coerceIn(0f, 1f)
-            drawCircle(Color(0xFFFBBF24), radius = if (isDragging) 4.dp.toPx() else 2.8.dp.toPx(), center = Offset(cx, cy))
+        if (hasValidDuration) {
+            chapters.forEach { ch ->
+                val cx = w * (ch.startMs.toFloat() / safeDur).coerceIn(0f, 1f)
+                drawCircle(Color.White.copy(alpha = 0.85f), radius = if (isDragging) 3.5.dp.toPx() else 2.5.dp.toPx(), center = Offset(cx, cy))
+            }
         }
-        // Glowing thumb
         val tr = thumbRadius.toPx()
-        drawCircle(colors.accentCyan.copy(alpha = if (isDragging) 0.45f else 0.22f), radius = tr * 1.9f, center = Offset(activeX, cy))
+        if (isDragging) {
+            drawCircle(accent.copy(alpha = 0.32f), radius = tr * 1.7f, center = Offset(activeX, cy))
+        }
         drawCircle(Color.White, radius = tr, center = Offset(activeX, cy))
     }
 }

@@ -89,7 +89,8 @@ import com.pranavplayer.app.core.backup.PranavBackupManager
 import com.pranavplayer.app.core.datastore.AccentPreset
 import com.pranavplayer.app.core.datastore.DecoderMode
 import com.pranavplayer.app.core.datastore.FftVisualizerMode
-import com.pranavplayer.app.core.datastore.MotionIntensity
+import androidx.activity.compose.BackHandler
+import com.pranavplayer.app.core.datastore.LaunchOrientationMode
 import com.pranavplayer.app.core.datastore.ResumeBehavior
 import com.pranavplayer.app.core.datastore.ThemeMode
 import com.pranavplayer.app.core.datastore.UserPreferences
@@ -175,15 +176,16 @@ class SettingsViewModel @Inject constructor(
     fun setTheme(m: ThemeMode) = viewModelScope.launch { prefsRepo.setThemeMode(m) }
     fun setResumeBehavior(b: ResumeBehavior) = viewModelScope.launch { prefsRepo.setResumeBehavior(b) }
     fun setSmartRewind(v: Boolean) = viewModelScope.launch { prefsRepo.setSmartRewindOnResume(v) }
+    fun setExactFrameSeek(v: Boolean) = viewModelScope.launch { prefsRepo.setExactFrameSeek(v) }
+    fun setLaunchOrientation(m: LaunchOrientationMode) = viewModelScope.launch { prefsRepo.setLaunchOrientationMode(m) }
+    fun setMovieThresholdMin(min: Int) = viewModelScope.launch { prefsRepo.setMovieOrientationThresholdMin(min) }
+    fun setSkipIntroSec(s: Int) = viewModelScope.launch { prefsRepo.setSkipIntroSeconds(s) }
     fun setThumbCacheMaxMb(mb: Int) = viewModelScope.launch {
         prefsRepo.setThumbnailCacheMaxMb(mb)
         context.getSharedPreferences(PranavPlayerApp.COIL_CACHE_PREFS, Context.MODE_PRIVATE)
             .edit().putInt(PranavPlayerApp.KEY_DISK_CAP_MB, mb).apply()
         statusFlow.value = if (mb <= 0) "Disk cache set to Unlimited (takes effect on next restart)" else "Disk cache cap set to ${mb} MB"
     }
-    fun setCardAmbientGlow(v: Boolean) = viewModelScope.launch { prefsRepo.setCardAmbientGlow(v) }
-    fun setMotionIntensity(m: MotionIntensity) = viewModelScope.launch { prefsRepo.setMotionIntensity(m) }
-    fun setGyroParallax(v: Boolean) = viewModelScope.launch { prefsRepo.setGyroParallaxEnabled(v) }
     fun setFillCutout(v: Boolean) = viewModelScope.launch { prefsRepo.setFillAroundCutout(v) }
     fun setCleanTitleMode(v: Boolean) = viewModelScope.launch { prefsRepo.setCleanTitleMode(v) }
     fun setDefaultDecoder(m: DecoderMode) = viewModelScope.launch { prefsRepo.setDefaultDecoder(m) }
@@ -213,9 +215,9 @@ fun SettingsScreen(
     onOpenVault: () -> Unit,
     onOpenHyperOsGuard: () -> Unit,
     onOpenQuickGuide: () -> Unit,
-    onOpenDiagnostics: () -> Unit,
     onOpenGestureGuide: () -> Unit = {},
     onOpenStudio: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -224,6 +226,7 @@ fun SettingsScreen(
     val haptics = LocalHapticFeedback.current
     val snackbar = remember { SnackbarHostState() }
     var showHiddenSheet by remember { mutableStateOf(false) }
+    BackHandler(enabled = showHiddenSheet) { showHiddenSheet = false }
     val exportBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) viewModel.exportBackup(uri)
     }
@@ -264,17 +267,14 @@ fun SettingsScreen(
                             ) { Text(mode.label.substringBefore(' '), maxLines = 1) }
                         }
                     }
-                    ToggleRow("Clean Title Mode", "Strip 1080p/x265/ESub tags via Rust parser across Library & Player", prefs.cleanTitleMode, viewModel::setCleanTitleMode)
-                    ToggleRow("Fill Around Display Cutout", "Extend landscape video into punch-hole camera cutout", prefs.fillAroundCutout, viewModel::setFillCutout)
-                    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
-                    Text("Motion, 3D & AGSL Shaders", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(prefs.motionIntensity.subtitle, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Accent Color", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MotionIntensity.entries.forEach { m ->
-                            FilterChip(selected = prefs.motionIntensity == m, onClick = { viewModel.setMotionIntensity(m) }, label = { Text(m.label) })
+                        AccentPreset.entries.forEach { preset ->
+                            FilterChip(selected = prefs.accentPreset == preset, onClick = { viewModel.setAccentPreset(preset) }, label = { Text(preset.label) })
                         }
                     }
-                    ToggleRow("Gyroscope 3D Parallax", "Subtle hand-tilt depth on Now Playing album art & hero banners", prefs.gyroParallaxEnabled, viewModel::setGyroParallax)
+                    ToggleRow("Clean Title Mode", "Strip 1080p/x265/ESub tags via Rust parser across Library & Player", prefs.cleanTitleMode, viewModel::setCleanTitleMode)
+                    ToggleRow("Fill Around Display Cutout", "Extend landscape video into punch-hole camera cutout", prefs.fillAroundCutout, viewModel::setFillCutout)
                 }
             }
 
@@ -307,6 +307,22 @@ fun SettingsScreen(
             // 3. Video Player, Decoder & Gestures
             item(key = "video_player") {
                 SettingsCard("Video Player & MX/VLC Controls") {
+                    Text("Launch Orientation", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(prefs.launchOrientationMode.description, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LaunchOrientationMode.entries.forEach { mode ->
+                            FilterChip(selected = prefs.launchOrientationMode == mode, onClick = { viewModel.setLaunchOrientation(mode) }, label = { Text(mode.label) })
+                        }
+                    }
+                    if (prefs.launchOrientationMode == LaunchOrientationMode.SMART_AUTO) {
+                        Text("Movie Landscape Threshold: ${prefs.movieOrientationThresholdMin} min", style = TabularLabelSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(15, 20, 30).forEach { m ->
+                                FilterChip(selected = prefs.movieOrientationThresholdMin == m, onClick = { viewModel.setMovieThresholdMin(m) }, label = { Text("${m}m") })
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
                     Text("Video Resume Behavior", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ResumeBehavior.entries.forEach { rb ->
@@ -314,6 +330,9 @@ fun SettingsScreen(
                         }
                     }
                     ToggleRow("Smart -2s Rewind on Resume", "Rewinds 2 seconds when resuming so dialogue is never clipped", prefs.smartRewindOnResume, viewModel::setSmartRewind)
+                    ToggleRow("Exact Frame Seek (Slower)", "Default OFF uses VLC-style fast keyframe seek (<150ms) for 2–5 GB movies", prefs.exactFrameSeek, viewModel::setExactFrameSeek)
+                    Text("Skip Intro Duration: +${prefs.skipIntroSeconds}s", style = TabularLabelSmall)
+                    Slider(value = prefs.skipIntroSeconds.toFloat(), onValueChange = { viewModel.setSkipIntroSec(it.toInt()) }, valueRange = 15f..180f)
                     Text("Default Decoder Routing", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DecoderMode.entries.forEach { m ->
@@ -374,7 +393,6 @@ fun SettingsScreen(
                             FilterChip(selected = prefs.thumbnailCacheMaxMb == cap, onClick = { viewModel.setThumbCacheMaxMb(cap) }, label = { Text(if (cap == 0) "Unlimited" else "${cap} MB") })
                         }
                     }
-                    ToggleRow("Card Ambient Glow", "Subtle cyan-violet highlight on active media cards", prefs.cardAmbientGlow, viewModel::setCardAmbientGlow)
                 }
             }
 

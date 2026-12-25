@@ -14,11 +14,13 @@ pub fn compute_opensubtitles_hash_from_chunks(
         return Err("Head and tail slices must each be exactly 65536 bytes");
     }
     let mut hash: u64 = file_size;
-    for &arr in head_64k.as_chunks::<8>().0 {
-        hash = hash.wrapping_add(u64::from_le_bytes(arr));
+    let (head_chunks, _) = head_64k.as_chunks::<8>();
+    for chunk in head_chunks {
+        hash = hash.wrapping_add(u64::from_le_bytes(*chunk));
     }
-    for &arr in tail_64k.as_chunks::<8>().0 {
-        hash = hash.wrapping_add(u64::from_le_bytes(arr));
+    let (tail_chunks, _) = tail_64k.as_chunks::<8>();
+    for chunk in tail_chunks {
+        hash = hash.wrapping_add(u64::from_le_bytes(*chunk));
     }
     Ok(format!("{hash:016x}"))
 }

@@ -63,6 +63,22 @@ data class VideoItem(
     val isHdOr4k: Boolean get() = resolutionSortScore >= 720
     val isHdr: Boolean get() = !hdrBadge.isNullOrBlank()
     val isMovieLength: Boolean get() = durationMs >= 30L * 60L * 1000L
+    val isSeriesEpisode: Boolean get() = !showName.isNullOrBlank() || season != null || episode != null
+}
+
+@Immutable
+data class SeriesGroup(
+    val showName: String,
+    val episodes: List<VideoItem>,
+    val seasons: List<Int>,
+    val watchedCount: Int,
+    val resumeEpisode: VideoItem,
+    val posterUri: Uri,
+    val customThumbnailPath: String? = null,
+) {
+    val totalEpisodes: Int get() = episodes.size
+    val resumeLabel: String
+        get() = resumeEpisode.episodePill ?: "EP 01"
 }
 
 @Immutable

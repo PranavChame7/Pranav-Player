@@ -6,10 +6,8 @@ import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,9 +15,6 @@ import com.pranavplayer.app.core.datastore.UserPreferences
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
 import com.pranavplayer.app.core.media.PopupVideoService
 import com.pranavplayer.app.core.media.PranavPlaybackService
-import com.pranavplayer.app.core.ui.motion.LocalPranavMotionConfig
-import com.pranavplayer.app.core.ui.motion.PranavMotion
-import com.pranavplayer.app.core.ui.motion.PranavMotionConfig
 import com.pranavplayer.app.core.ui.theme.PranavPlayerTheme
 import com.pranavplayer.app.navigation.PranavAppRoot
 import dagger.hilt.android.AndroidEntryPoint
@@ -46,25 +41,19 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val prefs by preferencesRepository.preferencesFlow.collectAsStateWithLifecycle(initialValue = UserPreferences())
-            val systemReduced = remember { PranavMotion.isSystemAnimatorDisabled(this@MainActivity) }
-            val motionConfig = remember(prefs.motionIntensity, prefs.gyroParallaxEnabled, systemReduced) {
-                PranavMotionConfig(
-                    intensity = prefs.motionIntensity,
-                    gyroParallaxEnabled = prefs.gyroParallaxEnabled,
-                    systemReducedMotion = systemReduced,
+            PranavPlayerTheme(
+                themeMode = prefs.themeMode,
+                useDynamicColor = prefs.dynamicColor,
+                accentPreset = prefs.accentPreset,
+            ) {
+                PranavAppRoot(
+                    externalPlayRequest = externalPlayRequest.value,
+                    resumePopupRequest = resumePopupRequest.value,
+                    shortcutAction = shortcutAction.value,
+                    onExternalRequestConsumed = { externalPlayRequest.value = null },
+                    onPopupResumeConsumed = { resumePopupRequest.value = null },
+                    onShortcutConsumed = { shortcutAction.value = null },
                 )
-            }
-            CompositionLocalProvider(LocalPranavMotionConfig provides motionConfig) {
-                PranavPlayerTheme(themeMode = prefs.themeMode, useDynamicColor = prefs.dynamicColor) {
-                    PranavAppRoot(
-                        externalPlayRequest = externalPlayRequest.value,
-                        resumePopupRequest = resumePopupRequest.value,
-                        shortcutAction = shortcutAction.value,
-                        onExternalRequestConsumed = { externalPlayRequest.value = null },
-                        onPopupResumeConsumed = { resumePopupRequest.value = null },
-                        onShortcutConsumed = { shortcutAction.value = null },
-                    )
-                }
             }
         }
     }
@@ -77,19 +66,13 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         when (intent?.action) {
-            PopupVideoService.ACTION_RESUME_FROM_POPUP -> {
-                resumePopupRequest.value = intent.extras
-            }
+            PopupVideoService.ACTION_RESUME_FROM_POPUP -> resumePopupRequest.value = intent.extras
             ACTION_SHORTCUT_TOGGLE_MUSIC -> {
-                runCatching {
-                    startService(Intent(this, PranavPlaybackService::class.java).setAction(PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE))
-                }
+                runCatching { startService(Intent(this, PranavPlaybackService::class.java).setAction(PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE)) }
             }
             ACTION_SHORTCUT_RESUME_VIDEO,
             ACTION_SHORTCUT_WATCH_LOG,
-            ACTION_SHORTCUT_STUDIO -> {
-                shortcutAction.value = intent.action
-            }
+            ACTION_SHORTCUT_STUDIO -> shortcutAction.value = intent.action
             Intent.ACTION_VIEW -> {
                 val uri = intent.data ?: return
                 if (uri.scheme != "content" && uri.scheme != "file") return
@@ -99,8 +82,7 @@ class MainActivity : FragmentActivity() {
                 val title = intent.getStringExtra(Intent.EXTRA_TITLE)
                     ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
                     ?: uri.toString()
-                val isAudio = intent.type?.startsWith("audio/") == true
-                externalPlayRequest.value = Triple(uri.toString(), title, isAudio)
+                externalPlayRequest.value = Triple(uri.toString(), title, intent.type?.startsWith("audio/") == true)
             }
         }
     }

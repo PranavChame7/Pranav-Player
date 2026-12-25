@@ -248,7 +248,7 @@ class VideoPlayerViewModel @Inject constructor(
                         season = parsed?.season,
                         episode = parsed?.episode,
                         year = parsed?.year,
-                        folderPath = if (uri.startsWith("http") || uri.startsWith("rtsp") || uri.startsWith("rtmp")) "Stream" else "Video",
+                        folderPath = "Local",
                         durationMs = safeDur,
                         positionMs = if (isWatched) 0L else safePos,
                         lastPlayedAt = now,
@@ -308,6 +308,51 @@ class VideoPlayerViewModel @Inject constructor(
 
     fun saveSubtitleAppearance(style: SubtitleAppearance) {
         viewModelScope.launch { prefsRepo.setSubtitleAppearance(style) }
+    }
+
+    fun saveSeriesLanguagePref(showName: String?, audioLang: String?, subtitleLang: String?) {
+        if (showName.isNullOrBlank()) return
+        viewModelScope.launch { prefsRepo.setSeriesLanguagePref(showName, audioLang, subtitleLang) }
+    }
+
+    fun autoMatchLocalSubtitles(absolutePath: String?, delayMs: Long, onResult: (String) -> Unit) {
+        if (absolutePath.isNullOrBlank()) {
+            onResult("No local path available for auto-matching")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val videoFile = File(absolutePath)
+            val parent = videoFile.parentFile
+            val subExts = setOf("srt", "ass", "ssa", "vtt", "sub")
+            val dirs = listOfNotNull(
+                parent,
+                parent?.let { File(it, "Subs") },
+                parent?.let { File(it, "Subtitles") },
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+            ).filter { it.exists() && it.isDirectory }
+            val candidates = dirs.flatMap { dir ->
+                dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in subExts }?.map { it.absolutePath }.orEmpty()
+            }.distinct()
+            if (candidates.isEmpty()) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("No local subtitle files found nearby") }
+                return@launch
+            }
+            val best = runCatching { RustMediaUtils.matchLocalSubtitles(absolutePath, candidates) }.getOrDefault(emptyList()).firstOrNull()
+            if (best == null) {
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("No matching subtitle found") }
+                return@launch
+            }
+            val file = File(best.path)
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            val parsed = bytes?.let { runCatching { RustMediaUtils.parseSubtitle(it, file.extension, delayMs) }.getOrNull() }
+            if (bytes != null && parsed != null) {
+                _primaryExternalSub.value = ExternalSubtitleTrack(file.name, Uri.fromFile(file).toString(), parsed.format, parsed.detectedEncoding, bytes, parsed.cues)
+                sessionManager.updateExternalSubCues(parsed.cues)
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("Matched: ${file.name}") }
+            } else {
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("Could not load matched subtitle") }
+            }
+        }
     }
 
     fun saveBluetoothDelay(delayMs: Long) {

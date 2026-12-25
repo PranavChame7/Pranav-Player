@@ -460,7 +460,6 @@ class PopupVideoService : Service() {
                 putExtra(EXTRA_RAW, meta.rawFileName)
                 putExtra(EXTRA_KEY, meta.mediaKey)
                 putExtra(EXTRA_PATH, meta.absolutePath.orEmpty())
-                putExtra(EXTRA_HDRS, meta.headersJson)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             startActivity(intent)
@@ -546,6 +545,5 @@ class PopupVideoService : Service() {
         const val EXTRA_RAW = "extra_raw"
         const val EXTRA_KEY = "extra_key"
         const val EXTRA_PATH = "extra_path"
-        const val EXTRA_HDRS = "extra_hdrs"
     }
 }

@@ -3,7 +3,6 @@ package com.pranavplayer.app
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -23,7 +22,6 @@ import coil3.request.allowHardware
 import coil3.request.bitmapConfig
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
-import coil3.video.videoFrameOption
 import dagger.hilt.android.HiltAndroidApp
 import io.github.anilbeesetti.nextlib.mediainfo.MediaInfoBuilder
 import java.io.File

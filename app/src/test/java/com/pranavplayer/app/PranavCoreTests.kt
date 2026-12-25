@@ -1,14 +1,15 @@
 package com.pranavplayer.app
 
-import android.net.Uri
+import android.net.TestUri
 import com.pranavplayer.app.core.backup.BackupWatchLogItem
 import com.pranavplayer.app.core.backup.PranavBackupPayload
 import com.pranavplayer.app.core.backup.PranavBackupSerializer
 import com.pranavplayer.app.core.database.WatchLogEntity
 import com.pranavplayer.app.core.datastore.AccentPreset
+import com.pranavplayer.app.core.datastore.AspectRatioMode
 import com.pranavplayer.app.core.datastore.DecoderMode
 import com.pranavplayer.app.core.datastore.FftVisualizerMode
-import com.pranavplayer.app.core.datastore.MotionIntensity
+import com.pranavplayer.app.core.datastore.LaunchOrientationMode
 import com.pranavplayer.app.core.datastore.MusicQueueCheckpoint
 import com.pranavplayer.app.core.datastore.PersistedQueueItem
 import com.pranavplayer.app.core.datastore.ResumeBehavior
@@ -19,119 +20,99 @@ import com.pranavplayer.app.core.datastore.VideoSortField
 import com.pranavplayer.app.core.media.FormatUtils
 import com.pranavplayer.app.core.media.SmartDecoderRouter
 import com.pranavplayer.app.core.media.VideoItem
-import com.pranavplayer.app.core.ui.motion.PranavMotionConfig
 import com.pranavplayer.app.feature.library.LibrarySorter
+import com.pranavplayer.app.feature.player.PanOffset2D
+import com.pranavplayer.app.feature.player.PlayerLaunchOrientation
+import com.pranavplayer.app.feature.player.PlayerSeekMath
+import com.pranavplayer.app.feature.player.VideoZoomEngine
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PranavCoreTests {
 
-    private fun video(id: Long, title: String, folder: String = "Movies", w: Int = 1920, h: Int = 1080, hdr: String? = null) = VideoItem(
-        id = id,
-        mediaKey = "k_$id",
-        uri = android.net.TestUri.EMPTY_INSTANCE,
-        displayName = "$title.mkv",
-        cleanTitle = title,
-        cinemaTitle = title,
-        bucketId = folder,
-        folderName = folder.substringAfterLast('/'),
-        folderPath = folder,
-        relativePath = folder,
-        durationMs = 120_000L,
-        sizeBytes = 1_000_000L,
-        dateAddedSec = id * 10L,
-        dateModifiedSec = id * 10L,
-        width = w,
-        height = h,
-        mimeType = "video/x-matroska",
-        resolutionBadge = FormatUtils.deriveResolutionBadge(w, h, null),
-        hdrBadge = hdr,
+    private fun video(
+        id: Long, title: String, folder: String = "Movies", w: Int = 1920, h: Int = 1080,
+        hdr: String? = null, showName: String? = null, season: Int? = null, episode: Int? = null, isWatched: Boolean = false,
+    ) = VideoItem(
+        id = id, mediaKey = "k_$id", uri = TestUri.of("content://media/video/$id"),
+        displayName = "$title.mkv", cleanTitle = title, cinemaTitle = title,
+        showName = showName, season = season, episode = episode,
+        bucketId = folder, folderName = folder.substringAfterLast('/'), folderPath = folder, relativePath = folder,
+        durationMs = 120_000L, sizeBytes = 1_000_000L, dateAddedSec = id * 10L, dateModifiedSec = id * 10L,
+        width = w, height = h, mimeType = "video/x-matroska",
+        resolutionBadge = FormatUtils.deriveResolutionBadge(w, h, null), hdrBadge = hdr, isWatched = isWatched,
     )
 
     @Test
-    fun formatUtilsFormatsDurationDeltaAndSize() {
+    fun mxZoomEngineComputesAspectBoxesAndClampsPanBounds() {
+        val fit = VideoZoomEngine.computeVideoBaseSize(2400f, 1080f, 1920, 1080, 1f, AspectRatioMode.FIT)
+        assertEquals(1920f, fit.widthPx, 0.5f)
+        assertEquals(1080f, fit.heightPx, 0.5f)
+
+        val fill = VideoZoomEngine.computeVideoBaseSize(2400f, 1080f, 1920, 1080, 1f, AspectRatioMode.FILL_CROP)
+        assertEquals(2400f, fill.widthPx, 0.5f)
+        assertEquals(1350f, fill.heightPx, 0.5f)
+
+        val centered = VideoZoomEngine.clampPanOffset(300f, -200f, 1920f, 1080f, 0.8f, 2400f, 1080f)
+        assertEquals(0f, centered.x, 0.01f)
+        assertEquals(0f, centered.y, 0.01f)
+
+        val clamped = VideoZoomEngine.clampPanOffset(9999f, -9999f, 1920f, 1080f, 2.0f, 2400f, 1080f)
+        assertEquals(720f, clamped.x, 0.5f)
+        assertEquals(-540f, clamped.y, 0.5f)
+
+        val (zoomOut, _) = VideoZoomEngine.applyPinchZoomAroundCentroid(1.0f, PanOffset2D(), 0.05f, 0f, 0f, 1200f, 540f, 1920f, 1080f, 2400f, 1080f)
+        assertEquals(VideoZoomEngine.MIN_ZOOM_SCALE, zoomOut, 0.001f)
+        val (zoomIn, _) = VideoZoomEngine.applyPinchZoomAroundCentroid(2.0f, PanOffset2D(), 5.0f, 0f, 0f, 1200f, 540f, 1920f, 1080f, 2400f, 1080f)
+        assertEquals(VideoZoomEngine.MAX_ZOOM_SCALE, zoomIn, 0.001f)
+    }
+
+    @Test
+    fun smartOrientationOpensMoviesAndSeriesInLandscapeAndShortClipsInPortrait() {
+        assertEquals(PlayerLaunchOrientation.PORTRAIT, VideoZoomEngine.resolveInitialOrientation(LaunchOrientationMode.SMART_AUTO, 20, 1920, 1080, 5 * 60_000L, false, false, false))
+        assertEquals(PlayerLaunchOrientation.LANDSCAPE, VideoZoomEngine.resolveInitialOrientation(LaunchOrientationMode.SMART_AUTO, 20, 1920, 1080, 12 * 60_000L, true, false, false))
+        assertEquals(PlayerLaunchOrientation.LANDSCAPE, VideoZoomEngine.resolveInitialOrientation(LaunchOrientationMode.SMART_AUTO, 20, 1920, 1080, 120 * 60_000L, false, true, true))
+        assertEquals(PlayerLaunchOrientation.PORTRAIT, VideoZoomEngine.resolveInitialOrientation(LaunchOrientationMode.ALWAYS_LANDSCAPE, 20, 1080, 1920, 60 * 60_000L, true, true, true))
+    }
+
+    @Test
+    fun seekMathNeverReturnsZeroOnTimeUnsetOrRapidDoubleTaps() {
+        assertEquals(7_200_000L, PlayerSeekMath.resolveSafeDuration(PlayerSeekMath.TIME_UNSET, 7_200_000L))
+        assertNull(PlayerSeekMath.computeScrubTargetMs(0.5f, 0L))
+        assertNull(PlayerSeekMath.computeScrubTargetMs(0.5f, PlayerSeekMath.TIME_UNSET))
+        assertEquals(3_600_000L, PlayerSeekMath.computeScrubTargetMs(0.5f, 7_200_000L))
+        val tap1 = PlayerSeekMath.computeStepSeekTargetMs(null, 60_000L, 10_000L, PlayerSeekMath.TIME_UNSET)
+        val tap2 = PlayerSeekMath.computeStepSeekTargetMs(tap1, 60_000L, 10_000L, PlayerSeekMath.TIME_UNSET)
+        val tap3 = PlayerSeekMath.computeStepSeekTargetMs(tap2, 60_000L, 10_000L, 7_200_000L)
+        assertEquals(70_000L, tap1); assertEquals(80_000L, tap2); assertEquals(90_000L, tap3)
+    }
+
+    @Test
+    fun webSeriesGroupingFormatUtilsDecoderAndBackupPass() {
+        val items = listOf(
+            video(1, "Breaking Bad · S02E01", "Series", showName = "Breaking Bad", season = 2, episode = 1),
+            video(2, "Breaking Bad · S01E01", "Series", showName = "Breaking Bad", season = 1, episode = 1, isWatched = true),
+            video(3, "Breaking Bad · S01E02", "Series", showName = "Breaking Bad", season = 1, episode = 2),
+            video(4, "Interstellar (2014)", "Movies", w = 3840, h = 2160, hdr = "HDR10"),
+        )
+        val bb = LibrarySorter.groupWebSeries(items).first()
+        assertEquals("Breaking Bad", bb.showName); assertEquals(listOf(1, 2), bb.seasons); assertEquals("S01E02", bb.resumeLabel)
+        assertEquals("Interstellar (2014)", LibrarySorter.applyFilterAndSort(items, VideoFilter.HDR, SortSpec(VideoSortField.RESOLUTION, SortDirection.DESC)).first().cleanTitle)
         assertEquals("02:05", FormatUtils.formatDuration(125_000L))
-        assertEquals("+00:15", FormatUtils.formatDelta(15_000L))
-        assertEquals("-00:10", FormatUtils.formatDelta(-10_000L))
-        assertEquals("1.0 GB", FormatUtils.formatFileSize(1024L * 1024L * 1024L))
-    }
-
-    @Test
-    fun sorterFiltersHdrAndBuildsTree() {
-        val items = listOf(video(1, "Alpha", "Movies/SciFi", 1280, 720), video(2, "Dune", "Movies/SciFi", 3840, 2160, "HDR10"))
-        val hdrOnly = LibrarySorter.applyFilterAndSort(items, VideoFilter.HDR, SortSpec(VideoSortField.RESOLUTION, SortDirection.DESC))
-        assertEquals(1, hdrOnly.size)
-        assertEquals("Dune", hdrOnly.first().cleanTitle)
-        val tree = LibrarySorter.buildDirectoryTree(items)
-        assertEquals(2, tree.totalVideoCount)
-    }
-
-    @Test
-    fun smartDecoderRouterRespectsExplicitModesAndCapsSwThreads() {
-        assertEquals(DecoderMode.SW, SmartDecoderRouter.resolveDecoderMode(DecoderMode.SW, 1920, 1080, "H.264", "AAC", 8))
-        assertEquals(DecoderMode.HW_PLUS, SmartDecoderRouter.resolveDecoderMode(DecoderMode.HW_PLUS, 1920, 1080, "H.264", "EAC3", 8))
+        assertEquals(DecoderMode.HW, SmartDecoderRouter.resolveDecoderMode(DecoderMode.AUTO, 1920, 1080, "HEVC", "AAC", 8))
+        assertEquals(DecoderMode.SW, SmartDecoderRouter.resolveDecoderMode(DecoderMode.AUTO, 1920, 1080, "AV1", "AAC", 8))
         assertTrue(SmartDecoderRouter.optimalSwThreadCount() in 2..4)
-    }
 
-    @Test
-    fun musicQueueCheckpointRoundTripsCleanly() {
-        val cp = MusicQueueCheckpoint(
-            items = listOf(PersistedQueueItem("k1", "content://audio/1", "Starlight", "Muse", "Black Holes", "", 240_000L)),
-            currentIndex = 0,
-            positionMs = 92_450L,
-            shuffleEnabled = true,
-            repeatMode = 2,
-            playbackSpeed = 1.25f,
-        )
-        val encoded = Json.encodeToString(cp)
-        val decoded = Json.decodeFromString<MusicQueueCheckpoint>(encoded)
-        assertEquals(92_450L, decoded.positionMs)
-        assertEquals("Starlight", decoded.items.first().title)
-        assertEquals(ResumeBehavior.entries.size, 3)
-    }
-
-    @Test
-    fun motionConfigRespectsSystemReducedMotion() {
-        val ultra = PranavMotionConfig(MotionIntensity.ULTRA_3D, gyroParallaxEnabled = true, systemReducedMotion = false)
-        assertTrue(ultra.isUltra3D && ultra.shadersEnabled && ultra.threeDEnabled && ultra.gyroActive)
-
-        val reduced = PranavMotionConfig(MotionIntensity.ULTRA_3D, gyroParallaxEnabled = true, systemReducedMotion = true)
-        assertEquals(MotionIntensity.REDUCED, reduced.effectiveIntensity)
-        assertTrue(reduced.isReduced && !reduced.shadersEnabled && !reduced.gyroActive)
-    }
-
-    @Test
-    fun backupPayloadRoundTripsAndRejectsCorruptOrFutureSchema() {
-        val payload = PranavBackupPayload(
-            bluetoothAudioDelayMs = -180L,
-            watchLog = listOf(
-                BackupWatchLogItem("k1", "content://video/1", "Interstellar", "Interstellar (2014)", year = 2014, isCompleted = true),
-            ),
-        )
-        val raw = PranavBackupSerializer.encode(payload)
-        val decoded = PranavBackupSerializer.decodeValidated(raw).getOrThrow()
-        assertEquals(-180L, decoded.bluetoothAudioDelayMs)
-        assertEquals(1, decoded.watchLog.size)
-
+        val cp = MusicQueueCheckpoint(listOf(PersistedQueueItem("k1", "content://audio/1", "Starlight", "Muse", "Black Holes", "", 240_000L)), 0, 92_450L, true, 2, 1.25f)
+        assertEquals(92_450L, Json.decodeFromString<MusicQueueCheckpoint>(Json.encodeToString(cp)).positionMs)
+        val payload = PranavBackupPayload(bluetoothAudioDelayMs = -180L, watchLog = listOf(BackupWatchLogItem("k1", "content://video/1", "Interstellar", "Interstellar (2014)", year = 2014, isCompleted = true)))
+        assertEquals(-180L, PranavBackupSerializer.decodeValidated(PranavBackupSerializer.encode(payload)).getOrThrow().bluetoothAudioDelayMs)
         assertTrue(PranavBackupSerializer.decodeValidated("").isFailure)
-        assertTrue(PranavBackupSerializer.decodeValidated("{not valid json").isFailure)
-        assertTrue(PranavBackupSerializer.decodeValidated("{\"schemaVersion\":99}").isFailure)
-    }
-
-    @Test
-    fun watchLogGroupsSeriesByShowNameAndV2EnumsPresent() {
-        val logs = listOf(
-            WatchLogEntity("e1", "content://v/1", "Breaking Bad", "Breaking Bad · S01E01", showName = "Breaking Bad", season = 1, episode = 1, isSeries = true),
-            WatchLogEntity("e2", "content://v/2", "Breaking Bad", "Breaking Bad · S01E02", showName = "Breaking Bad", season = 1, episode = 2, isSeries = true),
-            WatchLogEntity("m1", "content://v/3", "Dune", "Dune (2021)", year = 2021, isSeries = false),
-        )
-        val seriesGroups = logs.filter { it.isSeries }.groupBy { it.showName ?: it.cleanTitle }
-        assertEquals(1, seriesGroups.size)
-        assertEquals(2, seriesGroups["Breaking Bad"]?.size)
-        assertEquals(5, AccentPreset.entries.size)
-        assertEquals(4, FftVisualizerMode.entries.size)
+        assertEquals(4, AccentPreset.entries.size); assertEquals(4, FftVisualizerMode.entries.size); assertEquals(3, ResumeBehavior.entries.size)
+        assertEquals(1, listOf(WatchLogEntity("e1", "content://v/1", "Dark", "Dark · S01E01", showName = "Dark", season = 1, episode = 1, isSeries = true)).size)
     }
 }

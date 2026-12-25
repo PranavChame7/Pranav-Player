@@ -51,9 +51,7 @@ pub fn parse_lrc_str(content: &str) -> ParsedLyrics {
 
     for raw_line in content.replace("\r\n", "\n").lines() {
         let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
+        if line.is_empty() { continue; }
         let mut rest = line;
         let mut timestamps = Vec::new();
 
@@ -77,16 +75,10 @@ pub fn parse_lrc_str(content: &str) -> ParsedLyrics {
         let text = rest.trim();
         if !timestamps.is_empty() {
             for ts in timestamps {
-                synced_lines.push(LyricLine {
-                    timestamp_ms: ts,
-                    text: text.to_string(),
-                });
+                synced_lines.push(LyricLine { timestamp_ms: ts, text: text.to_string() });
             }
         } else if !text.is_empty() && !line.starts_with('[') {
-            plain_lines.push(LyricLine {
-                timestamp_ms: -1,
-                text: text.to_string(),
-            });
+            plain_lines.push(LyricLine { timestamp_ms: -1, text: text.to_string() });
         }
     }
 
@@ -95,23 +87,9 @@ pub fn parse_lrc_str(content: &str) -> ParsedLyrics {
             l.timestamp_ms = l.timestamp_ms.saturating_add(offset_ms).max(0);
         }
         synced_lines.sort_by_key(|l| l.timestamp_ms);
-        ParsedLyrics {
-            title,
-            artist,
-            album,
-            offset_ms,
-            is_synced: true,
-            lines: synced_lines,
-        }
+        ParsedLyrics { title, artist, album, offset_ms, is_synced: true, lines: synced_lines }
     } else {
-        ParsedLyrics {
-            title,
-            artist,
-            album,
-            offset_ms: 0,
-            is_synced: false,
-            lines: plain_lines,
-        }
+        ParsedLyrics { title, artist, album, offset_ms: 0, is_synced: false, lines: plain_lines }
     }
 }
 

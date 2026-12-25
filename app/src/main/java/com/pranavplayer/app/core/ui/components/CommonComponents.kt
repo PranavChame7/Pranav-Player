@@ -274,51 +274,32 @@ fun VideoThumbnailBox(
     video: VideoItem,
     modifier: Modifier = Modifier,
     aspectRatio: Float = 16f / 9f,
-    showBadges: Boolean = true,
+    showBadges: Boolean = false,
 ) {
     val colors = LocalPranavColors.current
     Box(
         modifier = modifier
             .aspectRatio(aspectRatio)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(12.dp)),
+            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(10.dp)),
     ) {
         MediaThumbnail(video.uri, video.cleanTitle, Modifier.fillMaxSize(), customImagePath = video.customThumbnailPath)
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, colors.scrimBottom))),
-        )
-
-        if (showBadges) {
-            Row(modifier = Modifier.align(Alignment.TopStart).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                video.resolutionBadge?.let { res ->
-                    val is4k = res == "4K"
-                    MetadataPill(res, if (is4k) colors.badge4k.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.72f), if (is4k) Color(0xFF001F2A) else Color.White)
-                }
-                if (video.isHdr) MetadataPill("HDR", colors.badgeHdr.copy(alpha = 0.92f), Color(0xFF1F1600))
-                if (video.bitDepth != null && video.bitDepth >= 10) MetadataPill("${video.bitDepth}-bit", Color.Black.copy(alpha = 0.72f), Color.White)
-            }
-        }
-
-        if (video.isNew) {
-            MetadataPill("NEW", colors.badgeNew, Color(0xFF022C22), Modifier.align(Alignment.TopEnd).padding(6.dp))
-        }
-
+        // Overlay 1: Clean bottom-right duration pill
         MetadataPill(
             text = FormatUtils.formatDuration(video.durationMs),
             containerColor = Color.Black.copy(alpha = 0.78f),
             contentColor = Color.White,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp, vertical = if (video.progressFraction > 0f) 8.dp else 6.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(horizontal = 6.dp, vertical = if (video.progressFraction > 0.01f && !video.isWatched) 7.dp else 6.dp),
         )
 
+        // Overlay 2: Slim 3dp VLC-orange progress bar only if partially watched
         if (video.progressFraction > 0.01f && !video.isWatched) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter).background(colors.progressTrack)) {
-                Box(Modifier.fillMaxWidth(video.progressFraction).fillMaxHeight().background(colors.accentGradient))
+                Box(Modifier.fillMaxWidth(video.progressFraction).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
             }
         }
     }

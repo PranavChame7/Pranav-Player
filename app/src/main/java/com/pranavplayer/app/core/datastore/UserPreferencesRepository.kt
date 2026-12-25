@@ -29,13 +29,13 @@ class UserPreferencesRepository @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data
-        .catch { ex ->
-            if (ex is IOException) emit(androidx.datastore.preferences.core.emptyPreferences())
-            else throw ex
-        }
+        .catch { ex -> if (ex is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw ex }
         .map { p ->
             val overrides = p[K.PER_FOLDER_SORT].orEmpty().takeIf { it.isNotBlank() }?.let {
                 runCatching { json.decodeFromString<Map<String, SortSpec>>(it) }.getOrNull()
+            }.orEmpty()
+            val seriesLangs = p[K.SERIES_LANG_PREFS].orEmpty().takeIf { it.isNotBlank() }?.let {
+                runCatching { json.decodeFromString<Map<String, SeriesLanguagePref>>(it) }.getOrNull()
             }.orEmpty()
             val subStyle = p[K.SUB_STYLE].orEmpty().takeIf { it.isNotBlank() }?.let {
                 runCatching { json.decodeFromString<SubtitleAppearance>(it) }.getOrNull()
@@ -47,35 +47,34 @@ class UserPreferencesRepository @Inject constructor(
             UserPreferences(
                 themeMode = enumOr(p[K.THEME], ThemeMode.DEEP_OBSIDIAN),
                 dynamicColor = p[K.DYNAMIC_COLOR] ?: false,
-                fillAroundCutout = p[K.FILL_CUTOUT] ?: false,
+                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.VLC_ORANGE),
+                fillAroundCutout = p[K.FILL_CUTOUT] ?: true,
                 cleanTitleMode = p[K.CLEAN_TITLE] ?: true,
                 onboardingCompleted = p[K.ONBOARDING_DONE] ?: false,
-                cardAmbientGlow = p[K.CARD_GLOW] ?: true,
-                motionIntensity = enumOr(p[K.MOTION_INTENSITY], MotionIntensity.ULTRA_3D),
-                gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: true,
                 thumbnailCacheMaxMb = p[K.THUMB_CACHE_MB] ?: 200,
-                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.CYAN_VIOLET),
-                fftVisualizerMode = enumOr(p[K.FFT_MODE], FftVisualizerMode.AURORA_BARS),
+                fftVisualizerMode = enumOr(p[K.FFT_VISUALIZER_MODE], FftVisualizerMode.OFF),
                 lastBackupAt = p[K.LAST_BACKUP_AT] ?: 0L,
                 monthlyBackupReminder = p[K.MONTHLY_BACKUP_REMINDER] ?: true,
                 folderViewMode = enumOr(p[K.FOLDER_VIEW], FolderViewMode.FLAT),
                 musicFolderViewMode = enumOr(p[K.MUSIC_FOLDER_VIEW], FolderViewMode.FLAT),
                 videoLayoutMode = enumOr(p[K.VIDEO_LAYOUT], VideoLayoutMode.DETAILED_LIST),
-                videoSort = SortSpec(
-                    field = enumOr(p[K.VIDEO_SORT_FIELD], VideoSortField.DATE_ADDED),
-                    direction = enumOr(p[K.VIDEO_SORT_DIR], SortDirection.DESC),
-                ),
+                videoSort = SortSpec(enumOr(p[K.VIDEO_SORT_FIELD], VideoSortField.DATE_ADDED), enumOr(p[K.VIDEO_SORT_DIR], SortDirection.DESC)),
                 folderSortField = enumOr(p[K.FOLDER_SORT_FIELD], FolderSortField.NAME),
                 folderSortDirection = enumOr(p[K.FOLDER_SORT_DIR], SortDirection.ASC),
                 activeFilter = enumOr(p[K.FILTER], VideoFilter.ALL),
                 perFolderSortOverrides = overrides,
+                seriesLanguagePrefs = seriesLangs,
                 vaultPinHash = p[K.VAULT_PIN_HASH].orEmpty(),
                 vaultPinSalt = p[K.VAULT_PIN_SALT].orEmpty(),
                 vaultBiometricEnabled = p[K.VAULT_BIO] ?: true,
                 vaultStealthMode = p[K.VAULT_STEALTH] ?: false,
                 vaultSecretGesture = enumOr(p[K.VAULT_GESTURE], VaultSecretGesture.LONG_PRESS_HEADER),
+                launchOrientationMode = enumOr(p[K.LAUNCH_ORIENTATION], LaunchOrientationMode.SMART_AUTO),
+                movieOrientationThresholdMin = p[K.MOVIE_THRESHOLD_MIN] ?: 20,
                 resumeBehavior = enumOr(p[K.RESUME_BEHAVIOR], ResumeBehavior.ALWAYS_RESUME),
                 smartRewindOnResume = p[K.SMART_REWIND] ?: true,
+                exactFrameSeek = p[K.EXACT_FRAME_SEEK] ?: false,
+                skipIntroSeconds = p[K.SKIP_INTRO_SEC] ?: 85,
                 defaultDecoderMode = enumOr(p[K.DECODER], DecoderMode.AUTO),
                 defaultAspectRatio = enumOr(p[K.ASPECT], AspectRatioMode.FIT),
                 gestureSensitivity = p[K.GESTURE_SENS] ?: 1.0f,
@@ -99,73 +98,68 @@ class UserPreferencesRepository @Inject constructor(
             )
         }
 
-    suspend fun saveMusicQueueCheckpoint(checkpoint: MusicQueueCheckpoint) {
-        dataStore.edit { it[K.MUSIC_QUEUE_CHECKPOINT] = json.encodeToString(checkpoint) }
-    }
-
+    suspend fun saveMusicQueueCheckpoint(checkpoint: MusicQueueCheckpoint) { dataStore.edit { it[K.MUSIC_QUEUE_CHECKPOINT] = json.encodeToString(checkpoint) } }
     suspend fun loadMusicQueueCheckpoint(): MusicQueueCheckpoint? {
-        val raw = dataStore.data
-            .catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }
-            .first()[K.MUSIC_QUEUE_CHECKPOINT]
-            .orEmpty()
-        if (raw.isBlank()) return null
-        return runCatching { json.decodeFromString<MusicQueueCheckpoint>(raw) }.getOrNull()
+        val raw = dataStore.data.catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }.first()[K.MUSIC_QUEUE_CHECKPOINT].orEmpty()
+        return if (raw.isBlank()) null else runCatching { json.decodeFromString<MusicQueueCheckpoint>(raw) }.getOrNull()
     }
 
     suspend fun setThemeMode(mode: ThemeMode) { dataStore.edit { it[K.THEME] = mode.name } }
     suspend fun setDynamicColor(enabled: Boolean) { dataStore.edit { it[K.DYNAMIC_COLOR] = enabled } }
+    suspend fun setAccentPreset(preset: AccentPreset) { dataStore.edit { it[K.ACCENT_PRESET] = preset.name; it[K.DYNAMIC_COLOR] = preset == AccentPreset.DYNAMIC } }
     suspend fun setFillAroundCutout(enabled: Boolean) { dataStore.edit { it[K.FILL_CUTOUT] = enabled } }
     suspend fun setCleanTitleMode(enabled: Boolean) { dataStore.edit { it[K.CLEAN_TITLE] = enabled } }
     suspend fun setOnboardingCompleted(done: Boolean) { dataStore.edit { it[K.ONBOARDING_DONE] = done } }
-    suspend fun setCardAmbientGlow(enabled: Boolean) { dataStore.edit { it[K.CARD_GLOW] = enabled } }
-    suspend fun setMotionIntensity(intensity: MotionIntensity) { dataStore.edit { it[K.MOTION_INTENSITY] = intensity.name } }
-    suspend fun setGyroParallaxEnabled(enabled: Boolean) { dataStore.edit { it[K.GYRO_PARALLAX] = enabled } }
     suspend fun setThumbnailCacheMaxMb(mb: Int) { dataStore.edit { it[K.THUMB_CACHE_MB] = if (mb <= 0) 0 else mb.coerceIn(100, 1024) } }
-    suspend fun setAccentPreset(preset: AccentPreset) { dataStore.edit { it[K.ACCENT_PRESET] = preset.name } }
-    suspend fun setFftVisualizerMode(mode: FftVisualizerMode) { dataStore.edit { it[K.FFT_MODE] = mode.name } }
+    suspend fun setFftVisualizerMode(mode: FftVisualizerMode) { dataStore.edit { it[K.FFT_VISUALIZER_MODE] = mode.name } }
     suspend fun setLastBackupAt(epochMs: Long) { dataStore.edit { it[K.LAST_BACKUP_AT] = epochMs } }
     suspend fun setMonthlyBackupReminder(enabled: Boolean) { dataStore.edit { it[K.MONTHLY_BACKUP_REMINDER] = enabled } }
+    suspend fun setLaunchOrientationMode(mode: LaunchOrientationMode) { dataStore.edit { it[K.LAUNCH_ORIENTATION] = mode.name } }
+    suspend fun setMovieOrientationThresholdMin(minutes: Int) { dataStore.edit { it[K.MOVIE_THRESHOLD_MIN] = minutes.coerceIn(10, 60) } }
     suspend fun setResumeBehavior(behavior: ResumeBehavior) { dataStore.edit { it[K.RESUME_BEHAVIOR] = behavior.name } }
     suspend fun setSmartRewindOnResume(enabled: Boolean) { dataStore.edit { it[K.SMART_REWIND] = enabled } }
+    suspend fun setExactFrameSeek(enabled: Boolean) { dataStore.edit { it[K.EXACT_FRAME_SEEK] = enabled } }
+    suspend fun setSkipIntroSeconds(sec: Int) { dataStore.edit { it[K.SKIP_INTRO_SEC] = sec.coerceIn(15, 180) } }
     suspend fun setPopupWidthDp(widthDp: Int) { dataStore.edit { it[K.POPUP_WIDTH_DP] = widthDp.coerceIn(180, 380) } }
-
     suspend fun setFolderViewMode(mode: FolderViewMode) { dataStore.edit { it[K.FOLDER_VIEW] = mode.name } }
     suspend fun setMusicFolderViewMode(mode: FolderViewMode) { dataStore.edit { it[K.MUSIC_FOLDER_VIEW] = mode.name } }
     suspend fun setVideoLayoutMode(mode: VideoLayoutMode) { dataStore.edit { it[K.VIDEO_LAYOUT] = mode.name } }
     suspend fun setActiveFilter(filter: VideoFilter) { dataStore.edit { it[K.FILTER] = filter.name } }
-    suspend fun setFolderSort(field: FolderSortField, dir: SortDirection) {
-        dataStore.edit { it[K.FOLDER_SORT_FIELD] = field.name; it[K.FOLDER_SORT_DIR] = dir.name }
-    }
-    suspend fun setGlobalVideoSort(spec: SortSpec) {
-        dataStore.edit { it[K.VIDEO_SORT_FIELD] = spec.field.name; it[K.VIDEO_SORT_DIR] = spec.direction.name }
-    }
+    suspend fun setFolderSort(field: FolderSortField, dir: SortDirection) { dataStore.edit { it[K.FOLDER_SORT_FIELD] = field.name; it[K.FOLDER_SORT_DIR] = dir.name } }
+    suspend fun setGlobalVideoSort(spec: SortSpec) { dataStore.edit { it[K.VIDEO_SORT_FIELD] = spec.field.name; it[K.VIDEO_SORT_DIR] = spec.direction.name } }
+
     suspend fun setFolderSortOverride(path: String, spec: SortSpec?) {
         dataStore.edit { prefs ->
-            val cur = prefs[K.PER_FOLDER_SORT].orEmpty().takeIf { it.isNotBlank() }?.let {
-                runCatching { json.decodeFromString<Map<String, SortSpec>>(it) }.getOrNull()
-            }?.toMutableMap() ?: mutableMapOf()
+            val cur = prefs[K.PER_FOLDER_SORT].orEmpty().takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString<Map<String, SortSpec>>(it) }.getOrNull() }?.toMutableMap() ?: mutableMapOf()
             if (spec == null) cur.remove(path) else cur[path] = spec
             prefs[K.PER_FOLDER_SORT] = json.encodeToString(cur)
         }
     }
 
+    suspend fun setSeriesLanguagePref(showName: String, audioLang: String?, subtitleLang: String?) {
+        val key = showName.trim().lowercase()
+        if (key.isBlank()) return
+        dataStore.edit { prefs ->
+            val cur = prefs[K.SERIES_LANG_PREFS].orEmpty().takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString<Map<String, SeriesLanguagePref>>(it) }.getOrNull() }?.toMutableMap() ?: mutableMapOf()
+            val prev = cur[key]
+            cur[key] = SeriesLanguagePref(audioLang = audioLang ?: prev?.audioLang, subtitleLang = subtitleLang ?: prev?.subtitleLang)
+            prefs[K.SERIES_LANG_PREFS] = json.encodeToString(cur)
+        }
+    }
+
     suspend fun setVaultPin(pin: String) {
-        val saltBytes = ByteArray(16).apply { SecureRandom().nextBytes(this) }
-        val salt = saltBytes.joinToString("") { "%02x".format(it) }
-        val hash = sha256("$salt:$pin")
-        dataStore.edit { it[K.VAULT_PIN_SALT] = salt; it[K.VAULT_PIN_HASH] = hash }
+        val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }.joinToString("") { "%02x".format(it) }
+        dataStore.edit { it[K.VAULT_PIN_SALT] = salt; it[K.VAULT_PIN_HASH] = sha256("$salt:$pin") }
     }
 
     fun verifyVaultPin(pin: String, prefs: UserPreferences): Boolean {
         if (!prefs.hasVaultPin) return false
-        val expected = sha256("${prefs.vaultPinSalt}:$pin")
-        return MessageDigest.isEqual(expected.toByteArray(), prefs.vaultPinHash.toByteArray())
+        return MessageDigest.isEqual(sha256("${prefs.vaultPinSalt}:$pin").toByteArray(), prefs.vaultPinHash.toByteArray())
     }
 
     suspend fun setVaultBiometric(enabled: Boolean) { dataStore.edit { it[K.VAULT_BIO] = enabled } }
     suspend fun setVaultStealthMode(enabled: Boolean) { dataStore.edit { it[K.VAULT_STEALTH] = enabled } }
     suspend fun setVaultSecretGesture(g: VaultSecretGesture) { dataStore.edit { it[K.VAULT_GESTURE] = g.name } }
-
     suspend fun setDefaultDecoder(mode: DecoderMode) { dataStore.edit { it[K.DECODER] = mode.name } }
     suspend fun setDefaultAspectRatio(mode: AspectRatioMode) { dataStore.edit { it[K.ASPECT] = mode.name } }
     suspend fun setGestureSensitivity(v: Float) { dataStore.edit { it[K.GESTURE_SENS] = v.coerceIn(0.5f, 2.0f) } }
@@ -179,11 +173,8 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setDsp(preset: EqPreset, bands: List<Float>, bassDb: Float, night: Boolean, downmix: DownmixMode) {
         dataStore.edit {
-            it[K.EQ_PRESET] = preset.name
-            it[K.EQ_BANDS] = bands.joinToString(",")
-            it[K.BASS_BOOST] = bassDb.coerceIn(0f, 12f)
-            it[K.NIGHT_MODE] = night
-            it[K.DOWNMIX] = downmix.name
+            it[K.EQ_PRESET] = preset.name; it[K.EQ_BANDS] = bands.joinToString(",")
+            it[K.BASS_BOOST] = bassDb.coerceIn(0f, 12f); it[K.NIGHT_MODE] = night; it[K.DOWNMIX] = downmix.name
         }
     }
 
@@ -191,24 +182,18 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setMusicCrossfadeSeconds(sec: Int) { dataStore.edit { it[K.CROSSFADE_SEC] = sec.coerceIn(0, 12) } }
     suspend fun setMusicAutoplaySimilar(enabled: Boolean) { dataStore.edit { it[K.MUSIC_AUTOPLAY] = enabled } }
 
-    private fun sha256(input: String): String =
-        MessageDigest.getInstance("SHA-256").digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
-
-    private inline fun <reified T : Enum<T>> enumOr(raw: String?, fallback: T): T =
-        raw?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: fallback
+    private fun sha256(input: String): String = MessageDigest.getInstance("SHA-256").digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
+    private inline fun <reified T : Enum<T>> enumOr(raw: String?, fallback: T): T = raw?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: fallback
 
     private object K {
         val THEME = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val ACCENT_PRESET = stringPreferencesKey("accent_preset")
         val FILL_CUTOUT = booleanPreferencesKey("fill_cutout")
         val CLEAN_TITLE = booleanPreferencesKey("clean_title_mode")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
-        val CARD_GLOW = booleanPreferencesKey("card_ambient_glow")
-        val MOTION_INTENSITY = stringPreferencesKey("motion_intensity")
-        val GYRO_PARALLAX = booleanPreferencesKey("gyro_parallax")
         val THUMB_CACHE_MB = intPreferencesKey("thumb_cache_mb")
-        val ACCENT_PRESET = stringPreferencesKey("accent_preset")
-        val FFT_MODE = stringPreferencesKey("fft_visualizer_mode")
+        val FFT_VISUALIZER_MODE = stringPreferencesKey("fft_visualizer_mode")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         val MONTHLY_BACKUP_REMINDER = booleanPreferencesKey("monthly_backup_reminder")
         val FOLDER_VIEW = stringPreferencesKey("folder_view_mode")
@@ -220,13 +205,18 @@ class UserPreferencesRepository @Inject constructor(
         val FOLDER_SORT_DIR = stringPreferencesKey("folder_sort_dir")
         val FILTER = stringPreferencesKey("active_filter")
         val PER_FOLDER_SORT = stringPreferencesKey("per_folder_sort_json")
+        val SERIES_LANG_PREFS = stringPreferencesKey("series_lang_prefs_json")
         val VAULT_PIN_HASH = stringPreferencesKey("vault_pin_hash")
         val VAULT_PIN_SALT = stringPreferencesKey("vault_pin_salt")
         val VAULT_BIO = booleanPreferencesKey("vault_bio")
         val VAULT_STEALTH = booleanPreferencesKey("vault_stealth")
         val VAULT_GESTURE = stringPreferencesKey("vault_gesture")
+        val LAUNCH_ORIENTATION = stringPreferencesKey("launch_orientation_mode")
+        val MOVIE_THRESHOLD_MIN = intPreferencesKey("movie_orientation_threshold_min")
         val RESUME_BEHAVIOR = stringPreferencesKey("resume_behavior")
         val SMART_REWIND = booleanPreferencesKey("smart_rewind_2s")
+        val EXACT_FRAME_SEEK = booleanPreferencesKey("exact_frame_seek")
+        val SKIP_INTRO_SEC = intPreferencesKey("skip_intro_sec")
         val DECODER = stringPreferencesKey("decoder_mode")
         val ASPECT = stringPreferencesKey("aspect_ratio")
         val GESTURE_SENS = floatPreferencesKey("gesture_sens")

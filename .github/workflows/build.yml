@@ -1,4 +1,4 @@
-name: Build & Release Pranav Player v2.0.0
+name: Build & Release Pranav Player v4.2.0
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
       release_tag:
         description: "GitHub Release tag"
         required: true
-        default: "v2.0.0"
+        default: "v4.2.0"
         type: string
   push:
     tags:
@@ -22,13 +22,13 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Rust Core + Pranav Player v2.0.0 APK
+    name: Rust Core + Pranav Player v4.2.0 APK
     runs-on: ubuntu-latest
 
     env:
-      NDK_VERSION: "27.2.12479018"
+      PINNED_NDK_VERSION: "27.2.12479018"
       GRADLE_VERSION: "8.11.1"
-      APP_VERSION: "2.0.0"
+      APP_VERSION: "4.2.0"
 
     steps:
       - name: Checkout repository
@@ -40,17 +40,36 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Android NDK ${{ env.NDK_VERSION }} & Build-Tools 36.0.0
+      - name: Configure Preinstalled Android SDK & Dynamically Resolve NDK r27+
         run: |
-          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER=$(command -v sdkmanager || find "${SDK_ROOT}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
-          echo "Using SDK_ROOT=${SDK_ROOT}, SDKMANAGER=${SDKMANAGER}"
-          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "ndk;${NDK_VERSION}" "platforms;android-36" "build-tools;36.0.0"
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+
+          INSTALL_PKGS=("platforms;android-36" "build-tools;36.0.0")
+          if [[ ! -d "${SDK_ROOT}/ndk/${PINNED_NDK_VERSION}" ]]; then
+            INSTALL_PKGS+=("ndk;${PINNED_NDK_VERSION}")
+          fi
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "${INSTALL_PKGS[@]}"
+
+          RESOLVED_NDK=""
+          if [[ -d "${SDK_ROOT}/ndk/${PINNED_NDK_VERSION}" ]]; then
+            RESOLVED_NDK="${SDK_ROOT}/ndk/${PINNED_NDK_VERSION}"
+          elif [[ -n "${ANDROID_NDK_LATEST_HOME:-}" && -d "${ANDROID_NDK_LATEST_HOME}" ]]; then
+            RESOLVED_NDK="${ANDROID_NDK_LATEST_HOME}"
+          elif [[ -d "${SDK_ROOT}/ndk" ]]; then
+            RESOLVED_NDK=$(ls -1d "${SDK_ROOT}"/ndk/27.* "${SDK_ROOT}"/ndk/28.* 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [[ -z "$RESOLVED_NDK" || ! -d "$RESOLVED_NDK" ]]; then
+            echo "ERROR: Could not resolve Android NDK directory."
+            exit 1
+          fi
+
           echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=${SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${RESOLVED_NDK}" >> "$GITHUB_ENV"
           echo "BUILD_TOOLS=${SDK_ROOT}/build-tools/36.0.0" >> "$GITHUB_ENV"
+          echo "Resolved ANDROID_NDK_HOME=${RESOLVED_NDK}"
 
       - name: Set up Rust toolchain with clippy & Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -75,7 +94,12 @@ jobs:
       - name: Gate 2 — Compile Rust native libraries (.so) with 16 KB ELF alignment
         working-directory: rust/video_core
         run: |
-          cargo ndk             -t arm64-v8a             -t armeabi-v7a             -t x86_64             -o ../../core/native/src/main/jniLibs             build --release
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -o ../../core/native/src/main/jniLibs \
+            build --release
 
       - name: Set up Gradle ${{ env.GRADLE_VERSION }}
         uses: gradle/actions/setup-gradle@v4
@@ -107,11 +131,10 @@ jobs:
             echo "signed_release=true" >> "$GITHUB_OUTPUT"
           else
             if [[ "$IS_RELEASE" == "true" ]]; then
-              echo "ERROR: Release build requested without signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
+              echo "ERROR: Release build requested without signing secrets."
               exit 1
             fi
             echo "signed_release=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets absent on non-release dispatch; falling back to debug signing."
           fi
 
       - name: Gate 4b — Build R8-Minified arm64-v8a + Universal APKs
@@ -131,14 +154,12 @@ jobs:
       - name: Gate 4c — Verify APK Signatures (apksigner)
         run: |
           for apk in dist-apks/*.apk; do
-            echo "Verifying signature for $apk"
             "${BUILD_TOOLS}/apksigner" verify --verbose "$apk"
           done
 
       - name: HARD GATE 1 — Zero-Internet Permission Proof (aapt2)
         run: |
           for apk in dist-apks/*.apk; do
-            echo "Checking permissions in $apk"
             PERMS=$("${BUILD_TOOLS}/aapt2" dump permissions "$apk")
             echo "$PERMS"
             if echo "$PERMS" | grep -qE "android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE)"; then
@@ -149,62 +170,45 @@ jobs:
 
       - name: HARD GATE 2 — Strict 16 KB ELF (LOAD + GNU_RELRO) & Zip Alignment Proof
         run: |
-          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           python3 - <<'PY'
           import glob, subprocess, sys, os
-
           readelf = os.environ["ANDROID_NDK_HOME"] + "/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           so_files = sorted(glob.glob("core/native/src/main/jniLibs/arm64-v8a/*.so") + glob.glob("core/native/src/main/jniLibs/x86_64/*.so"))
           if not so_files:
-              print("ERROR: No 64-bit .so files found!")
-              sys.exit(1)
-
+              sys.exit("ERROR: No 64-bit .so files found!")
           for so in so_files:
               out = subprocess.check_output([readelf, "-Wl", so], text=True)
-              loads = []
-              relro = None
+              loads, relro = [], None
               for line in out.splitlines():
                   parts = line.split()
-                  if not parts:
-                      continue
+                  if not parts: continue
                   if parts[0] == "LOAD":
-                      vaddr = int(parts[2], 16)
-                      memsz = int(parts[5], 16)
-                      align = int(parts[-1], 16)
-                      flags = parts[6]
+                      vaddr, memsz, flags, align = int(parts[2], 16), int(parts[5], 16), parts[6], int(parts[-1], 16)
                       loads.append((vaddr, vaddr + memsz, flags, align))
                       if align < 0x4000:
-                          print(f"ERROR: {so} LOAD segment has align {hex(align)} < 0x4000")
-                          sys.exit(1)
+                          sys.exit(f"ERROR: {so} LOAD align {hex(align)} < 0x4000")
                   elif parts[0] == "GNU_RELRO":
-                      vaddr = int(parts[2], 16)
-                      memsz = int(parts[5], 16)
+                      vaddr, memsz = int(parts[2], 16), int(parts[5], 16)
                       relro = (vaddr, vaddr + memsz)
               if relro is not None:
                   r_start, r_end = relro
                   for l_start, l_end, flags, _ in loads:
-                      if "W" in flags and l_start <= r_start and r_end <= l_end:
-                          if r_end < l_end and (r_end % 0x4000) != 0:
-                              print(f"ERROR: {so} GNU_RELRO end {hex(r_end)} not 16KB-aligned inside writable LOAD")
-                              sys.exit(1)
+                      if "W" in flags and l_start <= r_start and r_end <= l_end and r_end < l_end and (r_end % 0x4000) != 0:
+                          sys.exit(f"ERROR: {so} GNU_RELRO end {hex(r_end)} not 16KB-aligned inside writable LOAD")
               print(f"OK 16KB ELF verified: {so}")
           PY
-
           for apk in dist-apks/*.apk; do
-            echo "Verifying 16KB zipalign for $apk"
             "${BUILD_TOOLS}/zipalign" -c -P 16 -v 4 "$apk"
           done
 
       - name: Generate SHA256SUMS.txt
         working-directory: dist-apks
-        run: |
-          sha256sum *.apk > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+        run: sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Upload APK & Checksum Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pranav-player-v2.0.0-apks
+          name: pranav-player-v4.2.0-apks
           path: dist-apks/*
           if-no-files-found: error
 
@@ -220,7 +224,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist-apks/* --clobber
           else
-            gh release create "$TAG" dist-apks/*               --title "Pranav Player ${TAG}"               --notes-file CHANGELOG.md
+            gh release create "$TAG" dist-apks/* --title "Pranav Player ${TAG}" --notes-file CHANGELOG.md
           fi
 
       - name: Always Clean Up Temporary Keystore

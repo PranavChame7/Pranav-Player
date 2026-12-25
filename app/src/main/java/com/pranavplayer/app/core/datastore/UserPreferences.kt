@@ -5,29 +5,28 @@ import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.EqPreset
 import kotlinx.serialization.Serializable
 
-enum class MotionIntensity(val label: String, val subtitle: String) {
-    ULTRA_3D("Ultra 3D & Shaders", "3D perspective tilt, gyroscope depth, AGSL shaders & tactile glow"),
-    SMOOTH_CLASSIC("Smooth Classic", "Expressive springs & shared transitions without 3D/shaders"),
-    REDUCED("Reduced Motion", "Minimal animation respecting Android animator scale"),
+enum class AccentPreset(val label: String, val primaryArgb: Long, val secondaryArgb: Long) {
+    VLC_ORANGE("VLC Orange", 0xFFFF7A00, 0xFFFF9E40),
+    PURE_WHITE("Pure White", 0xFFF8FAFC, 0xFFCBD5E1),
+    CINEMA_BLUE("Cinema Blue", 0xFF38BDF8, 0xFF60A5FA),
+    DYNAMIC("Dynamic Color", 0xFFFF7A00, 0xFFFF9E40),
 }
 
-enum class AccentPreset(val label: String, val primaryArgb: Long, val secondaryArgb: Long) {
-    CYAN_VIOLET("Pranav Cyan-Violet", 0xFF00E5FF, 0xFF7C4DFF),
-    CRIMSON_CINEMA("Crimson Cinema", 0xFFF43F5E, 0xFFFB7185),
-    EMERALD_PULSE("Emerald Pulse", 0xFF10B981, 0xFF34D399),
-    AMBER_GOLD("Amber Gold", 0xFFF59E0B, 0xFFFBBF24),
-    WALLPAPER("Wallpaper Accent", 0xFF38BDF8, 0xFF818CF8),
+enum class LaunchOrientationMode(val label: String, val description: String) {
+    SMART_AUTO("Smart Auto", "Movies & Web Series open in Landscape; normal/short videos open in Portrait"),
+    ALWAYS_LANDSCAPE("Always Landscape", "Open every horizontal video in Landscape"),
+    ALWAYS_PORTRAIT("Always Portrait", "Always start in Portrait until rotated manually"),
 }
 
 enum class FftVisualizerMode(val label: String) {
     OFF("Off"),
     AURORA_BARS("Aurora Bars"),
-    ORBITAL_RING("3D Orbital Ring"),
+    ORBITAL_RING("Orbital Ring"),
     LIQUID_WAVE("Liquid Wave"),
 }
 
 enum class ThemeMode(val label: String) {
-    DEEP_OBSIDIAN("Deep Obsidian"),
+    DEEP_OBSIDIAN("Cinema Black"),
     AMOLED_BLACK("AMOLED Black"),
     DYNAMIC_DARK("Dynamic Color"),
 }
@@ -71,11 +70,11 @@ enum class VideoFilter(val label: String) {
     IN_PROGRESS("In Progress"),
     UHD_HD("4K / HD"),
     HDR("HDR"),
-    MOVIES("Movies (>30m)"),
+    MOVIES("Movies (>20m)"),
 }
 
 enum class DecoderMode(val badge: String, val label: String) {
-    AUTO("AUTO", "Smart Auto (HW/HW+/SW)"),
+    AUTO("AUTO", "Smart Auto (HW First)"),
     HW("HW", "Hardware (MediaCodec)"),
     HW_PLUS("HW+", "HW Video + FFmpeg Audio"),
     SW("SW", "Software (FFmpeg / dav1d)"),
@@ -102,12 +101,8 @@ enum class ResumeBehavior(val label: String) {
     START_OVER("Start Over"),
 }
 
-@Serializable
-@Immutable
-data class SortSpec(
-    val field: VideoSortField = VideoSortField.DATE_ADDED,
-    val direction: SortDirection = SortDirection.DESC,
-)
+@Serializable @Immutable data class SortSpec(val field: VideoSortField = VideoSortField.DATE_ADDED, val direction: SortDirection = SortDirection.DESC)
+@Serializable @Immutable data class SeriesLanguagePref(val audioLang: String? = null, val subtitleLang: String? = null)
 
 @Serializable
 @Immutable
@@ -117,54 +112,36 @@ data class SubtitleAppearance(
     val italic: Boolean = false,
     val textColorArgb: Long = 0xFFFFFFFF,
     val outlineColorArgb: Long = 0xFF000000,
-    val backgroundAlpha: Float = 0.45f,
+    val backgroundAlpha: Float = 0.80f,
     val bottomMarginPercent: Float = 8f,
     val overrideAssStyles: Boolean = false,
 )
 
 @Serializable
 data class PersistedQueueItem(
-    val mediaKey: String,
-    val uri: String,
-    val title: String,
-    val artist: String,
-    val album: String,
-    val albumArtUri: String,
-    val durationMs: Long,
-    val isVaultItem: Boolean = false,
+    val mediaKey: String, val uri: String, val title: String, val artist: String,
+    val album: String, val albumArtUri: String, val durationMs: Long, val isVaultItem: Boolean = false,
 )
 
 @Serializable
 data class MusicQueueCheckpoint(
-    val items: List<PersistedQueueItem> = emptyList(),
-    val currentIndex: Int = 0,
-    val positionMs: Long = 0L,
-    val shuffleEnabled: Boolean = false,
-    val repeatMode: Int = 0,
-    val playbackSpeed: Float = 1.0f,
-    val updatedAt: Long = 0L,
+    val items: List<PersistedQueueItem> = emptyList(), val currentIndex: Int = 0, val positionMs: Long = 0L,
+    val shuffleEnabled: Boolean = false, val repeatMode: Int = 0, val playbackSpeed: Float = 1.0f, val updatedAt: Long = 0L,
 )
 
 @Immutable
 data class UserPreferences(
-    // Appearance & Display
     val themeMode: ThemeMode = ThemeMode.DEEP_OBSIDIAN,
     val dynamicColor: Boolean = false,
-    val fillAroundCutout: Boolean = false,
+    val accentPreset: AccentPreset = AccentPreset.VLC_ORANGE,
+    val fillAroundCutout: Boolean = true,
     val cleanTitleMode: Boolean = true,
     val onboardingCompleted: Boolean = false,
-    val cardAmbientGlow: Boolean = true,
-    val motionIntensity: MotionIntensity = MotionIntensity.ULTRA_3D,
-    val gyroParallaxEnabled: Boolean = true,
     val thumbnailCacheMaxMb: Int = 200,
-    val accentPreset: AccentPreset = AccentPreset.CYAN_VIOLET,
-    val hudOpacity: Float = 0.85f,
-    val cornerRoundnessDp: Int = 18,
-    val fftVisualizerMode: FftVisualizerMode = FftVisualizerMode.AURORA_BARS,
+    val fftVisualizerMode: FftVisualizerMode = FftVisualizerMode.OFF,
     val lastBackupAt: Long = 0L,
     val monthlyBackupReminder: Boolean = true,
 
-    // Library & Sorting
     val folderViewMode: FolderViewMode = FolderViewMode.FLAT,
     val musicFolderViewMode: FolderViewMode = FolderViewMode.FLAT,
     val videoLayoutMode: VideoLayoutMode = VideoLayoutMode.DETAILED_LIST,
@@ -173,17 +150,20 @@ data class UserPreferences(
     val folderSortDirection: SortDirection = SortDirection.ASC,
     val activeFilter: VideoFilter = VideoFilter.ALL,
     val perFolderSortOverrides: Map<String, SortSpec> = emptyMap(),
+    val seriesLanguagePrefs: Map<String, SeriesLanguagePref> = emptyMap(),
 
-    // Stealth Vault Security
     val vaultPinHash: String = "",
     val vaultPinSalt: String = "",
     val vaultBiometricEnabled: Boolean = true,
     val vaultStealthMode: Boolean = false,
     val vaultSecretGesture: VaultSecretGesture = VaultSecretGesture.LONG_PRESS_HEADER,
 
-    // Exact Resume & Video Player Defaults
+    val launchOrientationMode: LaunchOrientationMode = LaunchOrientationMode.SMART_AUTO,
+    val movieOrientationThresholdMin: Int = 20,
     val resumeBehavior: ResumeBehavior = ResumeBehavior.ALWAYS_RESUME,
     val smartRewindOnResume: Boolean = true,
+    val exactFrameSeek: Boolean = false,
+    val skipIntroSeconds: Int = 85,
     val defaultDecoderMode: DecoderMode = DecoderMode.AUTO,
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val gestureSensitivity: Float = 1.0f,
@@ -197,21 +177,18 @@ data class UserPreferences(
     val subtitleAppearance: SubtitleAppearance = SubtitleAppearance(),
     val popupWidthDp: Int = 260,
 
-    // Shared Rust Audio DSP
     val eqPreset: EqPreset = EqPreset.FLAT,
     val eqBandsDb: List<Float> = EqPreset.FLAT.bandsDb,
     val bassBoostDb: Float = 0f,
     val nightMode: Boolean = false,
     val downmixMode: DownmixMode = DownmixMode.PASSTHROUGH,
 
-    // Music Player
     val junkAudioMinDurationSec: Int = 30,
     val musicCrossfadeSeconds: Int = 0,
     val musicAutoplaySimilar: Boolean = true,
 ) {
-    val hasVaultPin: Boolean
-        get() = vaultPinHash.isNotBlank() && vaultPinSalt.isNotBlank()
-
-    fun sortForFolder(folderPath: String): SortSpec =
-        perFolderSortOverrides[folderPath] ?: videoSort
+    val hasVaultPin: Boolean get() = vaultPinHash.isNotBlank() && vaultPinSalt.isNotBlank()
+    fun sortForFolder(folderPath: String): SortSpec = perFolderSortOverrides[folderPath] ?: videoSort
+    fun languagePrefForSeries(showName: String?): SeriesLanguagePref? =
+        showName?.takeIf { it.isNotBlank() }?.let { seriesLanguagePrefs[it.lowercase()] }
 }

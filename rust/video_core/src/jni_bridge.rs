@@ -16,10 +16,7 @@ fn to_jstring(env: &JNIEnv, value: &str) -> jstring {
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeCreateDspEngine(
-    _env: JNIEnv,
-    _class: JClass,
-    sample_rate: jint,
-    channels: jint,
+    _env: JNIEnv, _class: JClass, sample_rate: jint, channels: jint,
 ) -> jlong {
     catch_unwind(AssertUnwindSafe(|| {
         let engine = Box::new(DspEngine::new(sample_rate.max(8_000) as u32, channels.max(1) as usize));
@@ -29,9 +26,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeDestroyDspEngine(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
+    _env: JNIEnv, _class: JClass, handle: jlong,
 ) {
     if handle == 0 { return; }
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe { drop(Box::from_raw(handle as *mut DspEngine)); }));
@@ -39,15 +34,8 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeConfigureDsp(
-    env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    boost_gain: jfloat,
-    eq_bands: JFloatArray,
-    bass_boost_db: jfloat,
-    night_mode: jboolean,
-    downmix_mode: jint,
-    vocal_reduction: jfloat,
+    env: JNIEnv, _class: JClass, handle: jlong, boost_gain: jfloat, eq_bands: JFloatArray,
+    bass_boost_db: jfloat, night_mode: jboolean, downmix_mode: jint, vocal_reduction: jfloat,
 ) {
     if handle == 0 { return; }
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -59,9 +47,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         }
         let engine = unsafe { &mut *(handle as *mut DspEngine) };
         engine.configure(DspConfig {
-            boost_gain,
-            eq_bands_db: bands,
-            bass_boost_db,
+            boost_gain, eq_bands_db: bands, bass_boost_db,
             night_mode: night_mode == JNI_TRUE,
             downmix_mode: DownmixMode::from_i32(downmix_mode),
             vocal_reduction,
@@ -71,9 +57,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeResetDsp(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
+    _env: JNIEnv, _class: JClass, handle: jlong,
 ) {
     if handle == 0 { return; }
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -84,10 +68,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeSetDspFftEnabled(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    enabled: jboolean,
+    _env: JNIEnv, _class: JClass, handle: jlong, enabled: jboolean,
 ) {
     if handle == 0 { return; }
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -98,10 +79,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeGetDspFftBins(
-    env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    out_bins: JFloatArray,
+    env: JNIEnv, _class: JClass, handle: jlong, out_bins: JFloatArray,
 ) -> jint {
     if handle == 0 { return 0; }
     catch_unwind(AssertUnwindSafe(|| {
@@ -121,9 +99,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeGetDspRmsEnergy(
-    _env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
+    _env: JNIEnv, _class: JClass, handle: jlong,
 ) -> jfloat {
     if handle == 0 { return 0.0; }
     catch_unwind(AssertUnwindSafe(|| {
@@ -134,13 +110,8 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeProcessPcm16(
-    env: JNIEnv,
-    _class: JClass,
-    handle: jlong,
-    input_buf: JByteBuffer,
-    input_offset: jint,
-    input_bytes: jint,
-    output_buf: JByteBuffer,
+    env: JNIEnv, _class: JClass, handle: jlong, input_buf: JByteBuffer,
+    input_offset: jint, input_bytes: jint, output_buf: JByteBuffer,
 ) -> jint {
     if handle == 0 || input_offset < 0 || input_bytes <= 0 { return 0; }
     catch_unwind(AssertUnwindSafe(|| {
@@ -148,11 +119,9 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         let in_cap = match env.get_direct_buffer_capacity(&input_buf) { Ok(c) => c, Err(_) => return -1 };
         let out_ptr = match env.get_direct_buffer_address(&output_buf) { Ok(p) => p, Err(_) => return -1 };
         let out_cap = match env.get_direct_buffer_capacity(&output_buf) { Ok(c) => c, Err(_) => return -1 };
-
         let offset = input_offset as usize;
         let len = input_bytes as usize;
         if offset.saturating_add(len) > in_cap { return -2; }
-
         let input_slice = unsafe { std::slice::from_raw_parts(in_ptr.add(offset), len) };
         let output_slice = unsafe { std::slice::from_raw_parts_mut(out_ptr, out_cap) };
         let engine = unsafe { &mut *(handle as *mut DspEngine) };
@@ -162,13 +131,8 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeParseSubtitle(
-    mut env: JNIEnv,
-    _class: JClass,
-    raw_bytes: JByteArray,
-    format_hint: JString,
-    shift_ms: jlong,
-    src_fps: jdouble,
-    dst_fps: jdouble,
+    mut env: JNIEnv, _class: JClass, raw_bytes: JByteArray, format_hint: JString,
+    shift_ms: jlong, src_fps: jdouble, dst_fps: jdouble,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let bytes = env.convert_byte_array(&raw_bytes).unwrap_or_default();
@@ -181,13 +145,8 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeConvertSubtitleToSrt(
-    mut env: JNIEnv,
-    _class: JClass,
-    raw_bytes: JByteArray,
-    format_hint: JString,
-    shift_ms: jlong,
-    src_fps: jdouble,
-    dst_fps: jdouble,
+    mut env: JNIEnv, _class: JClass, raw_bytes: JByteArray, format_hint: JString,
+    shift_ms: jlong, src_fps: jdouble, dst_fps: jdouble,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let bytes = env.convert_byte_array(&raw_bytes).unwrap_or_default();
@@ -199,10 +158,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeMatchSubtitles(
-    mut env: JNIEnv,
-    _class: JClass,
-    video_path: JString,
-    candidates_json: JString,
+    mut env: JNIEnv, _class: JClass, video_path: JString, candidates_json: JString,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let vp: String = env.get_string(&video_path).map(Into::into).unwrap_or_default();
@@ -216,9 +172,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeParseLyrics(
-    env: JNIEnv,
-    _class: JClass,
-    raw_bytes: JByteArray,
+    env: JNIEnv, _class: JClass, raw_bytes: JByteArray,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let bytes = env.convert_byte_array(&raw_bytes).unwrap_or_default();
@@ -230,9 +184,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeParseM3u(
-    mut env: JNIEnv,
-    _class: JClass,
-    content: JString,
+    mut env: JNIEnv, _class: JClass, content: JString,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let text: String = env.get_string(&content).map(Into::into).unwrap_or_default();
@@ -244,9 +196,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeExportM3u(
-    mut env: JNIEnv,
-    _class: JClass,
-    entries_json: JString,
+    mut env: JNIEnv, _class: JClass, entries_json: JString,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let raw: String = env.get_string(&entries_json).map(Into::into).unwrap_or_default();
@@ -257,11 +207,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeHashChunks(
-    env: JNIEnv,
-    _class: JClass,
-    file_size: jlong,
-    head_64k: JByteArray,
-    tail_64k: JByteArray,
+    env: JNIEnv, _class: JClass, file_size: jlong, head_64k: JByteArray, tail_64k: JByteArray,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         if file_size < 0 { return to_jstring(&env, ""); }
@@ -274,9 +220,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeParseFilename(
-    mut env: JNIEnv,
-    _class: JClass,
-    filename: JString,
+    mut env: JNIEnv, _class: JClass, filename: JString,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let name: String = env.get_string(&filename).map(Into::into).unwrap_or_default();
@@ -304,18 +248,14 @@ struct SelfTestReport {
 
 #[no_mangle]
 pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nativeSelfTest(
-    env: JNIEnv,
-    _class: JClass,
+    env: JNIEnv, _class: JClass,
 ) -> jstring {
     catch_unwind(AssertUnwindSafe(|| {
         let mut dsp = DspEngine::new(48_000, 6);
         dsp.configure(DspConfig {
-            boost_gain: 2.0,
-            eq_bands_db: EqPreset::Cinema.bands_db(),
-            bass_boost_db: 4.0,
-            night_mode: true,
-            downmix_mode: DownmixMode::Stereo,
-            vocal_reduction: 0.0,
+            boost_gain: 2.0, eq_bands_db: EqPreset::Cinema.bands_db(),
+            bass_boost_db: 4.0, night_mode: true,
+            downmix_mode: DownmixMode::Stereo, vocal_reduction: 0.0,
         });
         let sample_frame: [i16; 6] = [18_000, 12_000, 15_000, 4_000, 5_000, 5_000];
         let mut in_bytes = Vec::with_capacity(12);
@@ -341,10 +281,7 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         let sub = parse_and_transform(b"1\n00:00:10,000 --> 00:00:12,000\nPranav Player\n", "srt", 500, 25.0, 25.0);
         let subtitle_ok = sub.cues.first().map(|c| c.start_ms == 10_500).unwrap_or(false);
 
-        let matched = match_local_subtitles(
-            "/Movies/Dune.2021.mkv",
-            &["/Movies/Subs/Dune.2021.en.srt".to_string()],
-        );
+        let matched = match_local_subtitles("/Movies/Dune.2021.mkv", &["/Movies/Subs/Dune.2021.en.srt".to_string()]);
         let sub_matcher_ok = matched.first().map(|m| m.score >= 50).unwrap_or(false);
 
         let lrc = parse_lrc_bytes(b"[00:05.00]Synced line\n");
@@ -363,17 +300,8 @@ pub extern "system" fn Java_com_pranavplayer_core_nativebridge_RustVideoCore_nat
         let all_passed = dsp_ok && vocal_reduction_ok && fft_ok && subtitle_ok && sub_matcher_ok && lyrics_ok && playlist_ok && hasher_ok && filename_ok;
         let report = SelfTestReport {
             core_version: env!("CARGO_PKG_VERSION"),
-            dsp_ok,
-            vocal_reduction_ok,
-            fft_ok,
-            subtitle_ok,
-            sub_matcher_ok,
-            lyrics_ok,
-            playlist_ok,
-            hasher_ok,
-            filename_ok,
-            all_passed,
-            summary: if all_passed { "All 9 Rust v2.0 native engines verified in-process.".to_string() }
+            dsp_ok, vocal_reduction_ok, fft_ok, subtitle_ok, sub_matcher_ok, lyrics_ok, playlist_ok, hasher_ok, filename_ok, all_passed,
+            summary: if all_passed { "All 9 Rust v4.2 native engines verified in-process.".to_string() }
             else { "One or more Rust native checks failed.".to_string() },
         };
         to_jstring(&env, &serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string()))

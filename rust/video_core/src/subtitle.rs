@@ -255,8 +255,6 @@ fn tokenize(s: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Deterministic fuzzy local subtitle matcher scoring candidate files in the video's folder,
-/// `Subs/` / `Subtitles/` subfolders, and `Download/` directory.
 pub fn match_local_subtitles(video_path: &str, candidate_paths: &[String]) -> Vec<SubtitleMatch> {
     let (video_dir, video_stem) = stem_and_dir(video_path);
     let video_stem_lower = video_stem.to_lowercase();
