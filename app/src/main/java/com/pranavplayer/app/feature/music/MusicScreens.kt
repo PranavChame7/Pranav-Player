@@ -377,6 +377,7 @@ fun DockedMiniPlayer(
 ) {
     val track = state.currentTrack ?: return
     var swipeAccum by remember { mutableFloatStateOf(0f) }
+    val borderTime by rememberShaderTimeSeconds(active = state.isPlaying, speed = 0.85f)
     val progress = if (state.durationMs > 0L) (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     Surface(
         modifier = modifier

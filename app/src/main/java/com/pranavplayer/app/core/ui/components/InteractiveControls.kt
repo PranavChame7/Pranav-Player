@@ -52,8 +52,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberUpdatedStateCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -557,6 +557,7 @@ fun GlowingVideoSeekbar(
     val trackThickness by animateDpAsState(if (isDragging) 7.dp else 4.dp, PranavMotion.spatialSnappy(), label = "vidTrack")
     val thumbRadius by animateDpAsState(if (isDragging) 9.5.dp else 6.5.dp, PranavMotion.spatialBouncy(), label = "vidThumb")
     val accent = MaterialTheme.colorScheme.primary
+    val accentGradient = LocalPranavColors.current.accentGradient
 
     fun checkChapterHaptic(ms: Long) {
         val chs = latestChapters
@@ -627,7 +628,7 @@ fun GlowingVideoSeekbar(
         )
         if (activeX > 1f) {
             drawRoundRect(
-                brush = LocalPranavColors.current.accentGradient,
+                brush = accentGradient,
                 topLeft = Offset(0f, cy - strokePx / 2f),
                 size = Size(activeX, strokePx),
                 cornerRadius = CornerRadius(strokePx, strokePx),
