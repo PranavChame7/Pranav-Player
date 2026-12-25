@@ -38,10 +38,18 @@
 }
 -keep @kotlinx.serialization.Serializable class com.pranavplayer.** { *; }
 
-# Preserve Room generated database & migrations
--keep class * extends androidx.room.RoomDatabase
+# Preserve Room generated databases, no-arg constructors & WorkManager WorkDatabase
+-keep class * extends androidx.room.RoomDatabase {
+    void <init>();
+}
 -keep @androidx.room.Entity class com.pranavplayer.** { *; }
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.impl.model.** { *; }
+-keep class androidx.work.WorkManagerInitializer { *; }
+-keep class androidx.startup.** { *; }
 -dontwarn androidx.room.paging.**
+-dontwarn androidx.work.**
 
 # Preserve native C++ LibVLC 3.7.6 JNI bindings, video layouts & callbacks
 -keep class org.videolan.libvlc.** { *; }

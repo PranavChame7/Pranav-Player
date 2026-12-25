@@ -1,4 +1,8 @@
-# Changelog — Pranav Player v5.3.0
+# Changelog — Pranav Player v5.3.1
+
+## v5.3.1 (versionCode 54) — Startup `VerifyError` Crash Hotfix
+- **Fixed Instant Launch Crash (`WorkManagerInitializer` / `VerifyError`):** `androidx.glance:glance-appwidget:1.2.0` transitively pulled in outdated `androidx.work:work-runtime:2.7.1`, whose precompiled `WorkDatabase` bytecode clashed with `androidx.room:room-runtime:2.8.1` and threw `java.lang.VerifyError: Rejecting class ... that attempts to sub-type erroneous class` during `androidx.startup.InitializationProvider`. Explicitly pinned **`androidx.work:work-runtime-ktx:2.11.0`** in `gradle/libs.versions.toml` and `app/build.gradle.kts`.
+- **Hardened R8 & ProGuard Rules (`app/proguard-rules.pro`, `gradle.properties`):** Added explicit keep rules for `RoomDatabase` constructors (`void <init>()`), `androidx.work.impl.WorkDatabase*`, `WorkManagerInitializer`, and `androidx.startup.**`, and switched to R8 compatibility mode (`android.enableR8.fullMode=false`) so release APKs stay minified without breaking reflection-loaded startup components.
 
 ## v5.3.0 (versionCode 53) — Zero-Error GitHub Actions CI, Safe Out-of-the-Box Defaults & Android 16 Stability
 - **Android 12–16 Background Service Crash Fix (`PranavMusicWidgets.kt`, `PranavQuickSettingsTile.kt`, `MainActivity.kt`):** Replaced direct `startService()` calls from Home Screen Widgets, Quick Settings Tile, and App Shortcuts with safe Media3 `SessionToken` + `MediaController` dispatch, preventing `BackgroundServiceStartNotAllowedException`.
