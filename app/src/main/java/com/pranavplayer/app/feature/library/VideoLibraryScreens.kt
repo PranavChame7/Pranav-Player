@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -355,7 +356,7 @@ fun FolderCard(
         border = BorderStroke(1.dp, colors.hairlineBorder),
     ) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            FolderCollageThumbnail(folder.previewUris, Modifier.size(width = 88.dp, height = 64.dp).then(sharedCoverMod), customImagePath = folder.customThumbnailPath)
+            FolderCollageThumbnail(folder.previewUris, Modifier.size(width = 88.dp, height = 64.dp), customImagePath = folder.customThumbnailPath)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -656,7 +657,7 @@ fun FolderDetailScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(folderName, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = mod)
+                    Text(folderName, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
                 actions = {

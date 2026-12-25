@@ -237,6 +237,7 @@ fun VideoPlayerScreen(
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubTargetMs by remember { mutableLongStateOf(0L) }
     var scrubDeltaMs by remember { mutableLongStateOf(0L) }
+    var barScrubStartPos by remember { mutableLongStateOf(0L) }
     var askResumePromptMs by remember(mediaUri) { mutableStateOf<Long?>(null) }
 
     var pendingDoubleTapTargetMs by remember { mutableStateOf<Long?>(null) }
@@ -1061,11 +1062,11 @@ fun VideoPlayerScreen(
                             GlowingVideoSeekbar(
                                 positionMs = currentPosMs, durationMs = safeDurationNow(), chapters = chapters,
                                 onScrubStart = { target ->
-                                    seekStartPos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs
-                                    isScrubbing = true; currentPosMs = target; scrubTargetMs = target; scrubDeltaMs = target - seekStartPos
+                                    barScrubStartPos = player.currentPosition.takeIf { it > 0L } ?: lastValidPositionMs
+                                    isScrubbing = true; currentPosMs = target; scrubTargetMs = target; scrubDeltaMs = target - barScrubStartPos
                                     viewModel.requestSeekPreview(Uri.parse(mediaUri), target)
                                 },
-                                onScrubMove = { target -> currentPosMs = target; scrubTargetMs = target; scrubDeltaMs = target - seekStartPos; viewModel.requestSeekPreview(Uri.parse(mediaUri), target) },
+                                onScrubMove = { target -> currentPosMs = target; scrubTargetMs = target; scrubDeltaMs = target - barScrubStartPos; viewModel.requestSeekPreview(Uri.parse(mediaUri), target) },
                                 onScrubEnd = { target ->
                                     val safeDur = safeDurationNow()
                                     if (safeDur > 0L) { val clamped = target.coerceIn(0L, safeDur); lastValidPositionMs = clamped; currentPosMs = clamped; player.seekTo(clamped) }
