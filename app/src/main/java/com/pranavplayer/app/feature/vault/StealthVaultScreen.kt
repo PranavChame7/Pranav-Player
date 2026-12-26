@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,7 +121,7 @@ class StealthVaultViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), VaultUiState())
 
     fun setPin(pin: String) = viewModelScope.launch { prefsRepo.setVaultPin(pin); _messages.emit("Vault PIN saved") }
-    fun verifyPin(pin: String): Boolean = prefsRepo.verifyVaultPin(pin, uiState.value.preferences)
+    suspend fun verifyAndUpgradePin(pin: String): Boolean = prefsRepo.verifyAndUpgradeVaultPin(pin, uiState.value.preferences)
     fun uriFor(item: VaultItemEntity): Uri = vaultManager.uriForVaultItem(item)
 
     fun unhideItem(item: VaultItemEntity) = viewModelScope.launch {
@@ -162,6 +163,7 @@ fun StealthVaultScreen(
     var confirmPin by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     val hostView = LocalView.current
+    val scope = rememberCoroutineScope()
     val ringTime by rememberShaderTimeSeconds(active = !isUnlocked, speed = 1.15f)
 
     // Hardening: FLAG_SECURE blocks screenshots & blanks Recent Apps; auto-lock on background/screen off
@@ -269,12 +271,20 @@ fun StealthVaultScreen(
                     Spacer(Modifier.height(16.dp))
                     PranavGlowButton(
                         onClick = {
-                            if (viewModel.verifyPin(pin)) {
-                                PranavHaptics.confirm(hostView)
-                                isUnlocked = true; pin = ""; err = null
-                            } else {
+                            val remSec = ((state.preferences.vaultLockoutUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+                            if (remSec > 0L) {
                                 PranavHaptics.reject(hostView)
-                                err = "Incorrect PIN."
+                                err = "Too many attempts. Wait ${remSec}s."
+                            } else {
+                                scope.launch {
+                                    if (viewModel.verifyAndUpgradePin(pin)) {
+                                        PranavHaptics.confirm(hostView)
+                                        isUnlocked = true; pin = ""; err = null
+                                    } else {
+                                        PranavHaptics.reject(hostView)
+                                        err = "Incorrect PIN."
+                                    }
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),

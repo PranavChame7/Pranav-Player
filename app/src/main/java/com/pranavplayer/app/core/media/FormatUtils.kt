@@ -79,13 +79,14 @@ object FormatUtils {
     }
 
     fun resolutionRank(width: Int, height: Int, badge: String?): Int {
-        val pixels = maxOf(width, height)
-        if (pixels >= 3800 || badge == "4K") return 2160
-        if (pixels >= 2500 || badge == "1440p") return 1440
-        if (pixels >= 1900 || badge == "1080p") return 1080
-        if (pixels >= 1200 || badge == "720p") return 720
-        if (pixels >= 700 || badge == "480p") return 480
-        return pixels
+        val longEdge = maxOf(width, height)
+        val shortEdge = minOf(width, height)
+        if (longEdge >= 3800 || shortEdge >= 2100 || badge == "4K") return 2160
+        if (longEdge >= 2500 || shortEdge >= 1400 || badge == "1440p") return 1440
+        if (longEdge >= 1900 || shortEdge >= 1050 || badge == "1080p") return 1080
+        if (longEdge >= 1200 || shortEdge >= 700 || badge == "720p") return 720
+        if (shortEdge >= 460 || badge == "480p") return 480
+        return shortEdge.coerceAtLeast(0)
     }
 
     fun deriveResolutionBadge(width: Int, height: Int, parsedResolution: String?): String? {

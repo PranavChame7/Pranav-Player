@@ -1,8 +1,8 @@
 use std::f32::consts::PI;
 
-const ANALYSIS_LEN: usize = 512;
+const ANALYSIS_LEN: usize = 1024;
 const ANALYSIS_MASK: usize = ANALYSIS_LEN - 1;
-const HOP_SIZE: usize = 128;
+const HOP_SIZE: usize = 256;
 const DELAY_LEN: usize = 2048;
 const DELAY_MASK: usize = DELAY_LEN - 1;
 const GRAIN_LEN: f32 = 512.0;
@@ -245,8 +245,9 @@ impl AutotuneEngine {
         }
 
         // YIN Cumulative Mean Normalized Difference Function (CMNDF) across vocal F0 range (~95–850 Hz)
+        // At 48 kHz with ANALYSIS_LEN=1024: max_lag=511 reaches down to ~94 Hz (deep male vocals)
         let min_lag = ((self.sample_rate / 850.0).round() as usize).clamp(16, 120);
-        let max_lag = ((self.sample_rate / 95.0).round() as usize).clamp(min_lag + 8, ANALYSIS_LEN / 2 - 1);
+        let max_lag = ((self.sample_rate / 85.0).round() as usize).clamp(min_lag + 8, ANALYSIS_LEN / 2 - 1);
         let window = ANALYSIS_LEN / 2;
 
         let mut running_sum = 0.0_f32;
@@ -321,6 +322,15 @@ mod tests {
         }
         assert!(at.last_detected_hz() > 430.0 && at.last_detected_hz() < 475.0);
         assert!(at.current_pitch_ratio() < 1.0);
+
+        // Verify deep male voice (~110 Hz, A2) is detected accurately below 188 Hz
+        let mut low = AutotuneEngine::new(48_000);
+        low.configure(AutotuneConfig { strength: 1.0, key_semitone: 9, scale: AutotuneScale::Major, retune_speed: 1.0 });
+        for n in 0..3072 {
+            let s = (2.0 * PI * 110.0 * (n as f32) / 48_000.0).sin() * 0.5;
+            let _ = low.process_vocal_sample(s);
+        }
+        assert!(low.last_detected_hz() > 100.0 && low.last_detected_hz() < 120.0, "expected ~110 Hz, got {}", low.last_detected_hz());
 
         // Hostile NaN/Inf must stay finite
         for _ in 0..256 {

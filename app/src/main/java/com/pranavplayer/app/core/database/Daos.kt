@@ -82,8 +82,17 @@ interface PlaybackStateDao {
     @Query("DELETE FROM video_playback_state WHERE mediaKey = :mediaKey")
     suspend fun deleteByKey(mediaKey: String)
 
-    @Query("DELETE FROM video_playback_state WHERE mediaKey NOT IN (:validKeys) AND uri LIKE 'content://media/%'")
-    suspend fun pruneMissingMediaStoreEntries(validKeys: List<String>)
+    @Query("SELECT * FROM video_playback_state WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT 1")
+    suspend fun getLatestPlayed(): VideoPlaybackStateEntity?
+
+    @Query("UPDATE video_playback_state SET externalSubtitleUri = NULL WHERE mediaKey = :mediaKey")
+    suspend fun clearExternalSubtitleUri(mediaKey: String)
+
+    @Query("SELECT mediaKey FROM video_playback_state WHERE uri LIKE 'content://media/%'")
+    suspend fun getAllMediaStoreKeys(): List<String>
+
+    @Query("DELETE FROM video_playback_state WHERE mediaKey IN (:keys)")
+    suspend fun deleteByKeys(keys: List<String>)
 }
 
 @Dao
@@ -112,11 +121,17 @@ interface BookmarkDao {
     @Query("SELECT * FROM video_bookmarks ORDER BY createdAt ASC")
     suspend fun getAllOnce(): List<BookmarkEntity>
 
+    @Query("SELECT COUNT(*) FROM video_bookmarks WHERE mediaKey = :mediaKey AND positionMs = :positionMs AND label = :label")
+    suspend fun countMatching(mediaKey: String, positionMs: Long, label: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: BookmarkEntity): Long
 
     @Query("DELETE FROM video_bookmarks WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM video_bookmarks WHERE mediaKey = :mediaKey")
+    suspend fun deleteByMediaKey(mediaKey: String)
 }
 
 @Dao
@@ -177,6 +192,9 @@ interface PlaylistDao {
 
     @Query("DELETE FROM playlist_items WHERE id = :itemId")
     suspend fun deleteItem(itemId: Long)
+
+    @Query("DELETE FROM playlist_items WHERE mediaKey = :mediaKey")
+    suspend fun deleteByMediaKey(mediaKey: String)
 
     @Query("UPDATE playlist_items SET sortOrder = :sortOrder WHERE id = :itemId")
     suspend fun updateSortOrder(itemId: Long, sortOrder: Int)

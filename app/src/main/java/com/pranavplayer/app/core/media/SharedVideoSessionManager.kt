@@ -1,5 +1,6 @@
 package com.pranavplayer.app.core.media
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -7,6 +8,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -33,6 +35,19 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class PlayerSessionResult(val player: ExoPlayer, val reusedFromPopup: Boolean)
+
+data class PopupSiblingItem(
+    val uri: String,
+    val title: String,
+    val rawFileName: String,
+    val mediaKey: String,
+    val absolutePath: String? = null,
+    val showName: String? = null,
+    val durationMs: Long = 0L,
+    val fileSizeBytes: Long = 0L,
+)
+
 data class ActiveVideoSessionMeta(
     val mediaUri: String,
     val mediaTitle: String,
@@ -44,7 +59,7 @@ data class ActiveVideoSessionMeta(
     val fileSizeBytes: Long = 0L,
     val isVaultItem: Boolean = false,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
-    val siblingUris: List<Triple<String, String, String>> = emptyList(),
+    val siblings: List<PopupSiblingItem> = emptyList(),
     val siblingIndex: Int = -1,
 )
 
@@ -93,7 +108,7 @@ class SharedVideoSessionManager @Inject constructor(
         initialAudioDelayMs: Long,
         exactFrameSeek: Boolean = false,
         forceRecreate: Boolean = false,
-    ): Pair<ExoPlayer, Boolean> {
+    ): PlayerSessionResult {
         engineCoordinator.activateVideoEngine()
 
         val existing = _player
@@ -107,7 +122,7 @@ class SharedVideoSessionManager @Inject constructor(
         if (canReuse && existing != null) {
             _activeMeta.value = meta
             existing.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.PREVIOUS_SYNC)
-            return existing to true
+            return PlayerSessionResult(existing, true)
         }
 
         releaseInternal(savePosition = false, markIdle = false)
@@ -140,19 +155,24 @@ class SharedVideoSessionManager @Inject constructor(
         }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true)
 
         val resolvedFileSize = resolveFileSizeBytes(meta.absolutePath, meta.fileSizeBytes)
-        // MX Player / VLC-inspired 256 KiB buffered FileChannel reader + 30s-back / 60s-forward RAM chunk cache
-        val dataSourceFactory = FastLocalDataSource.Factory(appContext)
+        // Stock Media3 DefaultDataSource (FileDataSource + ContentDataSource: zero ClosedByInterruptException on seeks/2x FF!)
+        val dataSourceFactory = DefaultDataSource.Factory(appContext)
         val extractorsFactory = SeekableLocalExtractorsFactory(resolvedFileSize)
 
+        // Phase 1.7: Bounded RAM LoadControl — scales down on low-memory devices so 60+ Mbps 4K never OOMs
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val isLowRam = am?.isLowRamDevice == true || (am?.memoryClass ?: 256) < 256
+        val targetBufferBytes = if (isLowRam) 48 * 1024 * 1024 else 96 * 1024 * 1024
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 30_000,
-                /* maxBufferMs = */ 60_000,
-                /* bufferForPlaybackMs = */ 50,
-                /* bufferForPlaybackAfterRebufferMs = */ 100,
+                /* minBufferMs = */ 15_000,
+                /* maxBufferMs = */ 50_000,
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500,
             )
-            .setBackBuffer(/* backBufferDurationMs = */ 30_000, /* retainBackBufferFromKeyframe = */ true)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(targetBufferBytes)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(/* backBufferDurationMs = */ 5_000, /* retainBackBufferFromKeyframe = */ true)
             .build()
 
         val built = ExoPlayer.Builder(appContext, renderersFactory)
@@ -172,7 +192,7 @@ class SharedVideoSessionManager @Inject constructor(
 
         _player = built
         _activeMeta.value = meta
-        return built to false
+        return PlayerSessionResult(built, false)
     }
 
     private fun resolveFileSizeBytes(absolutePath: String?, fallbackBytes: Long): Long {
@@ -183,8 +203,8 @@ class SharedVideoSessionManager @Inject constructor(
         return if (fallbackBytes > 0L) fallbackBytes else C.LENGTH_UNSET.toLong()
     }
 
-    fun resolvePlayableUri(mediaUri: String, absolutePath: String?): Uri {
-        if (!absolutePath.isNullOrBlank()) {
+    fun resolvePlayableUri(mediaUri: String, absolutePath: String?, forceContentUri: Boolean = false): Uri {
+        if (!forceContentUri && !absolutePath.isNullOrBlank()) {
             val f = File(absolutePath)
             if (f.exists() && f.isFile && f.canRead() && f.length() > 0L) {
                 return Uri.fromFile(f)
@@ -203,14 +223,25 @@ class SharedVideoSessionManager @Inject constructor(
     fun switchSiblingInPopup(delta: Int): Boolean {
         val meta = _activeMeta.value ?: return false
         val player = _player ?: return false
-        if (meta.siblingUris.isEmpty() || meta.siblingIndex < 0) return false
-        val nextIdx = (meta.siblingIndex + delta).coerceIn(0, meta.siblingUris.lastIndex)
+        if (meta.siblings.isEmpty() || meta.siblingIndex < 0) return false
+        val nextIdx = (meta.siblingIndex + delta).coerceIn(0, meta.siblings.lastIndex)
         if (nextIdx == meta.siblingIndex) return false
         persistCurrentPositionNow()
-        val (uri, title, key) = meta.siblingUris[nextIdx]
-        val updatedMeta = meta.copy(mediaUri = uri, mediaTitle = title, rawFileName = title, mediaKey = key, siblingIndex = nextIdx)
+        val sib = meta.siblings[nextIdx]
+        val updatedMeta = meta.copy(
+            mediaUri = sib.uri,
+            mediaTitle = sib.title,
+            rawFileName = sib.rawFileName,
+            mediaKey = sib.mediaKey,
+            absolutePath = sib.absolutePath,
+            showName = sib.showName,
+            fallbackDurationMs = sib.durationMs,
+            fileSizeBytes = sib.fileSizeBytes,
+            siblingIndex = nextIdx,
+        )
         _activeMeta.value = updatedMeta
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), 0L)
+        _externalSubCues.value = emptyList()
+        player.setMediaItem(MediaItem.fromUri(resolvePlayableUri(sib.uri, sib.absolutePath)), 0L)
         player.prepare()
         player.playWhenReady = true
         return true

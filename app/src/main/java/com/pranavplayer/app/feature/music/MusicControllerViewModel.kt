@@ -3,7 +3,12 @@ package com.pranavplayer.app.feature.music
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.ImageDecoder
-import android.media.MediaMetadataRetriever
+import android.os.Bundle
+import androidx.media3.exoplayer.MetadataRetriever
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import androidx.media3.session.SessionCommand
+import kotlinx.coroutines.Job
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -128,7 +133,6 @@ class MusicControllerViewModel @Inject constructor(
     private val presetFlow = MutableStateFlow(EqPreset.FLAT)
     private val lyricsFlow = MutableStateFlow(ParsedLyrics())
     private val ambientColorsFlow = MutableStateFlow(Color(0xFF1D4ED8) to Color(0xFF0F766E))
-    private val sleepTimerFlow = MutableStateFlow(0L)
     private val audioEnergyFlow = MutableStateFlow(0f)
     private val fftBinsFlow = MutableStateFlow<List<Float>>(List(32) { 0f })
     private val visualizerVisibleFlow = MutableStateFlow(false)
@@ -140,7 +144,9 @@ class MusicControllerViewModel @Inject constructor(
     private var mediaController: MediaController? = null
     private var pendingControllerAction: ((MediaController) -> Unit)? = null
     private var isConnectingController: Boolean = false
-    private var checkpointTick = 0
+    private var lyricsJob: Job? = null
+    @Volatile
+    private var hasLoadedAudioOnce: Boolean = false
 
     @Volatile
     private var lastLoadedAudio: List<MusicTrack> = emptyList()
@@ -154,9 +160,9 @@ class MusicControllerViewModel @Inject constructor(
         .flatMapLatest { (granted, minSec, pausedForVideo) ->
             when {
                 !granted -> flowOf(emptyList())
-                pausedForVideo -> flowOf(lastLoadedAudio) // Pause Music ContentObserver while Video runs
+                pausedForVideo && hasLoadedAudioOnce -> flowOf(lastLoadedAudio) // Pause Music ContentObserver only after initial load
                 else -> mediaStoreRepository.observeAudioChanges().debounce(150L).mapLatest {
-                    mediaStoreRepository.queryAllAudio(minDurationSec = minSec).also { lastLoadedAudio = it }
+                    mediaStoreRepository.queryAllAudio(minDurationSec = minSec).also { lastLoadedAudio = it; hasLoadedAudioOnce = true }
                 }
             }
         }
@@ -171,8 +177,9 @@ class MusicControllerViewModel @Inject constructor(
         val favSet = favKeys.toSet()
         val hiddenSet = hidden.map { it.folderPath }.toSet()
         val visible = tracks.filterNot { it.folderPath in hiddenSet }.map { it.copy(isFavorite = it.mediaKey in favSet) }
-        val folders = visible.groupBy { it.folderPath }.map { (path, list) ->
-            MusicFolderItem(list.first().folderName, path, list.size, list.sumOf { it.sizeBytes }, list.first().albumArtUri)
+        val folders = visible.groupBy { it.folderPath }.mapNotNull { (path, list) ->
+            val head = list.firstOrNull() ?: return@mapNotNull null
+            MusicFolderItem(head.folderName, path, list.size, list.sumOf { it.sizeBytes }, head.albumArtUri)
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
         Triple(visible, folders, prefs)
     }
@@ -192,7 +199,7 @@ class MusicControllerViewModel @Inject constructor(
         combine(dspFlow, presetFlow) { d, pr -> d to pr },
         lyricsFlow,
         ambientColorsFlow,
-        combine(sleepTimerFlow, audioEnergyFlow) { sl, en -> sl to en },
+        combine(PranavPlaybackService.sleepTimerEndMs, audioEnergyFlow) { sl, en -> sl to en },
     ) { (sh, rp, sp), (dsp, preset), lyr, amb, (sleep, energy) ->
         PlaybackTuning(sh, rp, sp, dsp, preset, lyr, amb.first, amb.second, sleep, energy)
     }
@@ -263,7 +270,7 @@ class MusicControllerViewModel @Inject constructor(
                 PranavPlaybackService.sharedAudioProcessor.updateSettings(synced)
             }
         }
-        // Position ticker + Sleep Timer 5s smooth fade-out + Crossfade transition
+        // Lightweight UI display ticker (Sleep timer, crossfade, long-audio saves & autoplay live in PranavPlaybackService)
         viewModelScope.launch {
             while (true) {
                 val ctrl = mediaController?.takeIf { it.isConnected }
@@ -273,44 +280,11 @@ class MusicControllerViewModel @Inject constructor(
                     positionFlow.value = pos
                     if (dur > 0L) durationFlow.value = dur
                     val wantFft = ctrl.isPlaying && visualizerVisibleFlow.value && uiState.value.preferences.fftVisualizerMode != FftVisualizerMode.OFF
-                    PranavPlaybackService.sharedAudioProcessor.setFftVisualizerActive(wantFft)
-                    if (wantFft) syncMusicOffload(dspFlow.value, forceDisableForFft = true)
                     audioEnergyFlow.value = if (ctrl.isPlaying) {
                         PranavPlaybackService.sharedAudioProcessor.latestAudioEnergy()
                     } else 0f
                     if (wantFft) {
                         fftBinsFlow.value = PranavPlaybackService.sharedAudioProcessor.latestFftBins().toList()
-                    }
-                    if (ctrl.isPlaying && ++checkpointTick % 12 == 0) {
-                        persistMusicCheckpoint(pos)
-                    }
-
-                    val sleepEnd = sleepTimerFlow.value
-                    if (sleepEnd > 0L) {
-                        val rem = sleepEnd - System.currentTimeMillis()
-                        when {
-                            rem <= 0L -> {
-                                ctrl.pause()
-                                ctrl.volume = 1f
-                                sleepTimerFlow.value = 0L
-                                _messages.emit("Music sleep timer finished")
-                            }
-                            rem <= 5_000L -> ctrl.volume = (rem / 5_000f).coerceIn(0f, 1f)
-                        }
-                    } else {
-                        // Optional crossfade volume ramp near end of track
-                        val cfSec = uiState.value.preferences.musicCrossfadeSeconds
-                        if (cfSec > 0 && dur > cfSec * 2000L && ctrl.isPlaying) {
-                            val cfMs = cfSec * 1000L
-                            val vol = when {
-                                pos < cfMs -> (pos.toFloat() / cfMs).coerceIn(0.15f, 1f)
-                                dur - pos < cfMs -> ((dur - pos).toFloat() / cfMs).coerceIn(0.15f, 1f)
-                                else -> 1f
-                            }
-                            ctrl.volume = vol
-                        } else if (ctrl.volume != 1f) {
-                            ctrl.volume = 1f
-                        }
                     }
                 }
                 delay(250L)
@@ -357,24 +331,17 @@ class MusicControllerViewModel @Inject constructor(
             runCatching {
                 val ctrl = future.get()
                 mediaController = ctrl
+                syncFromController(ctrl)
                 ctrl.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(playing: Boolean) {
                         isPlayingFlow.value = playing
                         if (!playing) persistMusicCheckpoint(ctrl.currentPosition.coerceAtLeast(0L))
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        val idx = ctrl.currentMediaItemIndex
-                        currentIndexFlow.value = idx
-                        val track = queueFlow.value.getOrNull(idx)
-                        if (track != null) {
-                            currentTrackFlow.value = track
-                            loadLyricsAndAmbientColors(track)
-                        }
+                        syncFromController(ctrl)
                     }
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_ENDED && uiState.value.preferences.musicAutoplaySimilar) {
-                            autoplaySimilarTrack()
-                        }
+                    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                        speedFlow.value = playbackParameters.speed
                     }
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffleFlow.value = shuffleModeEnabled }
                     override fun onRepeatModeChanged(repeatMode: Int) { repeatFlow.value = repeatMode }
@@ -385,6 +352,48 @@ class MusicControllerViewModel @Inject constructor(
                 }
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun syncFromController(ctrl: MediaController) {
+        isPlayingFlow.value = ctrl.isPlaying
+        shuffleFlow.value = ctrl.shuffleModeEnabled
+        repeatFlow.value = ctrl.repeatMode
+        speedFlow.value = ctrl.playbackParameters.speed.coerceIn(0.5f, 2.0f)
+        positionFlow.value = ctrl.currentPosition.coerceAtLeast(0L)
+        if (ctrl.duration > 0L) durationFlow.value = ctrl.duration
+        if (ctrl.mediaItemCount > 0) {
+            val libraryByKey = lastLoadedAudio.associateBy { it.mediaKey }
+            val existingByKey = queueFlow.value.associateBy { it.mediaKey }
+            val syncedQueue = (0 until ctrl.mediaItemCount).map { i ->
+                val mi = ctrl.getMediaItemAt(i)
+                val key = mi.mediaId.ifBlank { mi.localConfiguration?.uri?.toString().orEmpty() }
+                libraryByKey[key] ?: existingByKey[key] ?: MusicTrack(
+                    id = key.hashCode().toLong(),
+                    mediaKey = key,
+                    uri = mi.localConfiguration?.uri ?: Uri.EMPTY,
+                    title = mi.mediaMetadata.title?.toString().orEmpty().ifBlank { "Track" },
+                    artist = mi.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown Artist" },
+                    album = mi.mediaMetadata.albumTitle?.toString().orEmpty(),
+                    albumId = -1L,
+                    albumArtUri = mi.mediaMetadata.artworkUri ?: Uri.EMPTY,
+                    displayName = mi.mediaMetadata.title?.toString().orEmpty().ifBlank { "Track" },
+                    folderName = "Music",
+                    folderPath = "Music",
+                    durationMs = if (i == ctrl.currentMediaItemIndex) ctrl.duration.coerceAtLeast(0L) else 0L,
+                    sizeBytes = 0L,
+                    isVaultItem = mi.mediaMetadata.title?.toString() == "Private Audio",
+                )
+            }
+            val idx = ctrl.currentMediaItemIndex.coerceIn(0, syncedQueue.lastIndex)
+            val prevKey = currentTrackFlow.value?.mediaKey
+            queueFlow.value = syncedQueue
+            currentIndexFlow.value = idx
+            val curTrack = syncedQueue[idx]
+            currentTrackFlow.value = curTrack
+            if (curTrack.mediaKey != prevKey) {
+                loadLyricsAndAmbientColors(curTrack)
+            }
+        }
     }
 
     fun onPermissionChanged(granted: Boolean) {
@@ -638,6 +647,11 @@ class MusicControllerViewModel @Inject constructor(
 
     fun setVisualizerVisible(visible: Boolean) {
         visualizerVisibleFlow.value = visible
+        val args = Bundle().apply { putBoolean(PranavPlaybackService.EXTRA_VISUALIZER_VISIBLE, visible) }
+        mediaController?.takeIf { it.isConnected }?.sendCustomCommand(
+            SessionCommand(PranavPlaybackService.COMMAND_SET_VISUALIZER_VISIBLE, Bundle.EMPTY),
+            args,
+        )
         if (!visible) {
             PranavPlaybackService.sharedAudioProcessor.setFftVisualizerActive(false)
             fftBinsFlow.value = List(32) { 0f }
@@ -679,8 +693,14 @@ class MusicControllerViewModel @Inject constructor(
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
-        sleepTimerFlow.value = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
-        mediaController?.volume = 1f
+        withConnectedController { ctrl ->
+            if (minutes <= 0) {
+                ctrl.sendCustomCommand(SessionCommand(PranavPlaybackService.COMMAND_CANCEL_SLEEP_TIMER, Bundle.EMPTY), Bundle.EMPTY)
+            } else {
+                val args = Bundle().apply { putInt(PranavPlaybackService.EXTRA_SLEEP_MINUTES, minutes) }
+                ctrl.sendCustomCommand(SessionCommand(PranavPlaybackService.COMMAND_SET_SLEEP_TIMER, Bundle.EMPTY), args)
+            }
+        }
         viewModelScope.launch { _messages.emit(if (minutes <= 0) "Sleep timer cancelled" else "Sleep timer set for ${minutes}m") }
     }
 
@@ -730,8 +750,9 @@ class MusicControllerViewModel @Inject constructor(
     }
 
     private fun loadLyricsAndAmbientColors(track: MusicTrack) {
-        viewModelScope.launch(Dispatchers.IO) {
-            // 1. Look for matching .lrc sidecar file next to track, then fallback to embedded tags
+        lyricsJob?.cancel()
+        lyricsJob = viewModelScope.launch(Dispatchers.IO) {
+            // 1. Look for matching .lrc sidecar file next to track, then read real ID3 USLT / Vorbis LYRICS tags
             var parsed = ParsedLyrics()
             if (!track.absolutePath.isNullOrBlank()) {
                 val f = File(track.absolutePath)
@@ -740,17 +761,11 @@ class MusicControllerViewModel @Inject constructor(
                     runCatching { parsed = RustMediaUtils.parseLyrics(lrc.readBytes()) }
                 }
             }
-            if (parsed.lines.isEmpty()) {
-                // Lightweight embedded metadata lyric fallback
-                val mmr = MediaMetadataRetriever()
-                runCatching {
-                    mmr.setDataSource(context, track.uri)
-                    val embedded = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPILATION)
-                    if (!embedded.isNullOrBlank() && embedded.contains("[0")) {
-                        parsed = RustMediaUtils.parseLyrics(embedded.toByteArray())
-                    }
+            if (parsed.lines.isEmpty() && track.uri != Uri.EMPTY) {
+                val embedded = extractEmbeddedLyrics(track.uri)
+                if (!embedded.isNullOrBlank()) {
+                    runCatching { parsed = RustMediaUtils.parseLyrics(embedded.toByteArray(Charsets.UTF_8)) }
                 }
-                mmr.release()
             }
             lyricsFlow.value = parsed
 
@@ -773,6 +788,40 @@ class MusicControllerViewModel @Inject constructor(
             ambientColorsFlow.value = paletteColors
         }
     }
+
+    private fun extractEmbeddedLyrics(uri: Uri): String? = runCatching {
+        val trackGroups = MetadataRetriever.retrieveMetadata(context, MediaItem.fromUri(uri)).get()
+        for (g in 0 until trackGroups.length) {
+            val group = trackGroups.get(g)
+            for (t in 0 until group.length) {
+                val meta = group.getFormat(t).metadata ?: continue
+                for (i in 0 until meta.length()) {
+                    when (val entry = meta.get(i)) {
+                        is VorbisComment -> {
+                            if (entry.key.equals("LYRICS", true) || entry.key.equals("UNSYNCEDLYRICS", true)) {
+                                if (entry.value.isNotBlank()) return entry.value
+                            }
+                        }
+                        is TextInformationFrame -> {
+                            if (entry.id.equals("USLT", true) || entry.id.equals("SYLT", true)) {
+                                val text = entry.values.firstOrNull()?.takeIf { it.isNotBlank() }
+                                if (text != null) return text
+                            }
+                        }
+                        else -> {
+                            // Handle ID3 CommentFrame / BinaryFrame / USLT via reflection-free toString fallback if ID3 USLT class differs
+                            val cls = entry.javaClass.simpleName
+                            if (cls.contains("Lyrics", true) || cls == "CommentFrame") {
+                                val textField = runCatching { entry.javaClass.getField("text").get(entry) as? String }.getOrNull()
+                                if (!textField.isNullOrBlank() && textField.length > 20) return textField
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        null
+    }.getOrNull()
 
     private fun toMediaItem(track: MusicTrack): MediaItem {
         // Mask metadata on lock screen & Bluetooth AVRCP when playing vaulted audio

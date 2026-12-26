@@ -20,6 +20,9 @@ import com.pranavplayer.app.core.database.VideoPlaybackStateEntity
 import com.pranavplayer.app.core.database.WatchLogDao
 import com.pranavplayer.app.core.database.WatchLogEntity
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
+import com.pranavplayer.app.core.datastore.VideoPlaybackEngine
+import com.pranavplayer.core.nativebridge.AutotuneKey
+import com.pranavplayer.core.nativebridge.AutotuneScale
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -113,9 +116,14 @@ data class BackupTagOverride(
 @Serializable
 data class PranavBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "2.0.0",
+    val appVersion: String = "8.0.0",
     val exportedAt: Long = System.currentTimeMillis(),
     val bluetoothAudioDelayMs: Long = 0L,
+    val videoPlaybackEngine: String = VideoPlaybackEngine.MEDIA3_RUST.name,
+    val autotuneStrengthPercent: Int = 0,
+    val autotuneKey: String = AutotuneKey.C.name,
+    val autotuneScale: String = AutotuneScale.CHROMATIC.name,
+    val autotuneRetuneSpeedPercent: Int = 65,
     val watchLog: List<BackupWatchLogItem> = emptyList(),
     val playbackStates: List<BackupPlaybackItem> = emptyList(),
     val bookmarks: List<BackupBookmark> = emptyList(),
@@ -172,6 +180,11 @@ class PranavBackupManager @Inject constructor(
 
         PranavBackupPayload(
             bluetoothAudioDelayMs = prefs.bluetoothAudioDelayMs,
+            videoPlaybackEngine = prefs.videoPlaybackEngine.name,
+            autotuneStrengthPercent = prefs.autotuneStrengthPercent,
+            autotuneKey = prefs.autotuneKey.name,
+            autotuneScale = prefs.autotuneScale.name,
+            autotuneRetuneSpeedPercent = prefs.autotuneRetuneSpeedPercent,
             watchLog = watchLogDao.getAllOnce().map {
                 BackupWatchLogItem(
                     it.mediaKey, it.uri, it.cleanTitle, it.displayTitle, it.showName,
@@ -222,8 +235,13 @@ class PranavBackupManager @Inject constructor(
                 }
                 val uri = context.contentResolver.insert(MediaStore.Files.getContentUri("external"), values)
                     ?: error("Could not create backup file in Documents/PranavPlayer")
-                context.contentResolver.openOutputStream(uri)?.use { it.write(encoded.toByteArray(Charsets.UTF_8)) }
-                    ?: error("Could not open backup output stream")
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(encoded.toByteArray(Charsets.UTF_8)) }
+                        ?: error("Could not open backup output stream")
+                } catch (t: Throwable) {
+                    runCatching { context.contentResolver.delete(uri, null, null) }
+                    throw t
+                }
             } else {
                 val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "PranavPlayer")
                 dir.mkdirs()
@@ -258,19 +276,40 @@ class PranavBackupManager @Inject constructor(
                     )
                 )
             }
+            var restoredPlaybackCount = 0
             payload.playbackStates.forEach { p ->
-                playbackStateDao.upsert(
-                    VideoPlaybackStateEntity(
-                        mediaKey = p.mediaKey, uri = p.uri, displayName = p.displayName,
-                        cleanTitle = p.cleanTitle, folderPath = p.folderPath, durationMs = p.durationMs,
-                        positionMs = p.positionMs, lastPlayedAt = p.lastPlayedAt, isWatched = p.isWatched,
-                        isFavorite = p.isFavorite, audioDelayMs = p.audioDelayMs,
-                        subtitleDelayMs = p.subtitleDelayMs, playbackSpeed = p.playbackSpeed,
+                val existing = playbackStateDao.getByKey(p.mediaKey)
+                if (existing == null) {
+                    playbackStateDao.upsert(
+                        VideoPlaybackStateEntity(
+                            mediaKey = p.mediaKey, uri = p.uri, displayName = p.displayName,
+                            cleanTitle = p.cleanTitle, folderPath = p.folderPath, durationMs = p.durationMs,
+                            positionMs = p.positionMs, lastPlayedAt = p.lastPlayedAt, isWatched = p.isWatched,
+                            isFavorite = p.isFavorite, audioDelayMs = p.audioDelayMs,
+                            subtitleDelayMs = p.subtitleDelayMs, playbackSpeed = p.playbackSpeed,
+                        )
                     )
-                )
+                    restoredPlaybackCount++
+                } else {
+                    val incomingIsNewer = p.lastPlayedAt > existing.lastPlayedAt
+                    playbackStateDao.upsert(
+                        existing.copy(
+                            positionMs = if (incomingIsNewer) p.positionMs else existing.positionMs,
+                            lastPlayedAt = maxOf(existing.lastPlayedAt, p.lastPlayedAt),
+                            isWatched = existing.isWatched || (incomingIsNewer && p.isWatched),
+                            isFavorite = existing.isFavorite || p.isFavorite,
+                            audioDelayMs = if (incomingIsNewer) p.audioDelayMs else existing.audioDelayMs,
+                            subtitleDelayMs = if (incomingIsNewer) p.subtitleDelayMs else existing.subtitleDelayMs,
+                            playbackSpeed = if (incomingIsNewer) p.playbackSpeed else existing.playbackSpeed,
+                        )
+                    )
+                    if (incomingIsNewer) restoredPlaybackCount++
+                }
             }
             payload.bookmarks.forEach { b ->
-                bookmarkDao.insert(BookmarkEntity(mediaKey = b.mediaKey, positionMs = b.positionMs, label = b.label, createdAt = b.createdAt))
+                if (bookmarkDao.countMatching(b.mediaKey, b.positionMs, b.label) == 0) {
+                    bookmarkDao.insert(BookmarkEntity(mediaKey = b.mediaKey, positionMs = b.positionMs, label = b.label, createdAt = b.createdAt))
+                }
             }
             val existingPlaylistNames = playlistDao.getAllPlaylistsOnce().map { it.name.lowercase() to it.mediaType }.toSet()
             var plCount = 0
@@ -297,9 +336,14 @@ class PranavBackupManager @Inject constructor(
                     AudioTagOverrideEntity(t.mediaKey, t.title, t.artist, t.album, t.year, t.trackNumber, t.genre)
                 )
             }
+            prefsRepo.setBluetoothAudioDelayMs(payload.bluetoothAudioDelayMs)
+            runCatching { prefsRepo.setVideoPlaybackEngine(VideoPlaybackEngine.valueOf(payload.videoPlaybackEngine)) }
+            val atKey = runCatching { AutotuneKey.valueOf(payload.autotuneKey) }.getOrDefault(AutotuneKey.C)
+            val atScale = runCatching { AutotuneScale.valueOf(payload.autotuneScale) }.getOrDefault(AutotuneScale.CHROMATIC)
+            prefsRepo.setAutotune(payload.autotuneStrengthPercent, atKey, atScale, payload.autotuneRetuneSpeedPercent)
             BackupRestoreResult(
                 watchLogRestored = payload.watchLog.size,
-                playbackRestored = payload.playbackStates.size,
+                playbackRestored = restoredPlaybackCount,
                 playlistsRestored = plCount,
                 favoritesRestored = payload.musicFavorites.size,
             )

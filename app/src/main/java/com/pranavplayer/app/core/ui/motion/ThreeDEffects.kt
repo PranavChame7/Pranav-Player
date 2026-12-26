@@ -206,9 +206,11 @@ fun rememberGyroscopeTilt(
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+                if (event.values.size < 3 || event.values.any { !it.isFinite() }) return
+                runCatching { SensorManager.getRotationMatrixFromVector(rotMatrix, event.values) }.onFailure { return }
                 val pitch = asin((-rotMatrix[7]).coerceIn(-1f, 1f))
                 val roll = atan2(rotMatrix[6], rotMatrix[8])
+                if (!pitch.isFinite() || !roll.isFinite()) return
                 if (basePitch == null || baseRoll == null) {
                     basePitch = pitch
                     baseRoll = roll
@@ -220,7 +222,7 @@ fun rememberGyroscopeTilt(
                 // Low-pass filter for buttery-smooth gyro parallax without hand jitter
                 smoothX += (targetX - smoothX) * 0.12f
                 smoothY += (targetY - smoothY) * 0.12f
-                tiltState.value = Offset(smoothX, smoothY)
+                if (smoothX.isFinite() && smoothY.isFinite()) tiltState.value = Offset(smoothX, smoothY)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

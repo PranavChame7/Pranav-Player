@@ -3,6 +3,7 @@ package com.pranavplayer.app.feature.widget
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.pranavplayer.app.MainActivity
 import com.pranavplayer.app.core.media.PranavPlaybackService
@@ -85,13 +87,13 @@ object WidgetStateStore {
                 val ctrl = future.get()
                 when (command) {
                     PranavPlaybackService.ACTION_TOGGLE_PLAY_PAUSE -> {
-                        if (ctrl.isPlaying) ctrl.pause()
-                        else if (ctrl.mediaItemCount > 0) ctrl.play()
-                        else {
-                            val launch = Intent(appCtx, MainActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                            }
-                            appCtx.startActivity(launch)
+                        if (ctrl.isPlaying) {
+                            ctrl.pause()
+                        } else if (ctrl.mediaItemCount > 0) {
+                            ctrl.play()
+                        } else {
+                            // Phase 3.4: Restore last saved music queue directly in service when empty!
+                            ctrl.sendCustomCommand(SessionCommand(PranavPlaybackService.COMMAND_RESTORE_AND_PLAY, Bundle.EMPTY), Bundle.EMPTY)
                         }
                     }
                     PranavPlaybackService.ACTION_NEXT_TRACK -> if (ctrl.hasNextMediaItem()) ctrl.seekToNextMediaItem()

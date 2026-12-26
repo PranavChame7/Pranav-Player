@@ -72,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -101,6 +102,7 @@ import androidx.navigation.navArgument
 import com.pranavplayer.app.core.datastore.FolderViewMode
 import com.pranavplayer.app.core.datastore.VaultSecretGesture
 import com.pranavplayer.app.core.datastore.VideoLayoutMode
+import com.pranavplayer.app.core.media.PopupSiblingItem
 import com.pranavplayer.app.core.media.VideoItem
 import com.pranavplayer.app.core.ui.components.AddToPlaylistDialog
 import com.pranavplayer.app.core.ui.components.DeleteConfirmDialog
@@ -184,10 +186,13 @@ object Routes {
     ) = "player?uri=${Uri.encode(uri)}&title=${Uri.encode(title)}&raw=${Uri.encode(rawName)}&key=${Uri.encode(key)}&path=${Uri.encode(absPath)}&zero=$fromZero&vault=$isVault&cinema=$fromCinema"
 }
 
+@Immutable
+data class ExternalPlayRequest(val uri: String, val title: String, val isAudio: Boolean)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PranavAppRoot(
-    externalPlayRequest: Triple<String, String, Boolean>?,
+    externalPlayRequest: ExternalPlayRequest?,
     resumePopupRequest: Bundle? = null,
     shortcutAction: String? = null,
     onExternalRequestConsumed: () -> Unit,
@@ -235,6 +240,16 @@ fun PranavAppRoot(
         musicViewModel.onPermissionChanged(checkAudioPerm())
     }
 
+    var backupReminderShown by remember { mutableStateOf(false) }
+    LaunchedEffect(libraryState.preferences.monthlyBackupReminder, libraryState.preferences.lastBackupAt) {
+        val prefs = libraryState.preferences
+        val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+        if (!backupReminderShown && prefs.monthlyBackupReminder && prefs.lastBackupAt > 0L && (System.currentTimeMillis() - prefs.lastBackupAt) > thirtyDaysMs) {
+            backupReminderShown = true
+            snackbar.showSnackbar("Backup reminder: It's been 30+ days since your last backup (Settings → Quick Backup).")
+        }
+    }
+
     LaunchedEffect(shortcutAction) {
         when (shortcutAction) {
             MainActivity.ACTION_SHORTCUT_WATCH_LOG -> {
@@ -246,10 +261,18 @@ fun PranavAppRoot(
                 onShortcutConsumed()
             }
             MainActivity.ACTION_SHORTCUT_RESUME_VIDEO -> {
-                libraryState.continueWatching.firstOrNull()?.let { v ->
-                    navController.navigate(Routes.player(v.uri.toString(), v.cinemaTitle, v.displayName, v.mediaKey, v.absolutePath.orEmpty()))
+                val cw = libraryState.continueWatching.firstOrNull()
+                if (cw != null) {
+                    navController.navigate(Routes.player(cw.uri.toString(), cw.cinemaTitle, cw.displayName, cw.mediaKey, cw.absolutePath.orEmpty()))
+                    onShortcutConsumed()
+                } else {
+                    val latest = libraryViewModel.getLatestResumableVideo()
+                    if (latest != null) {
+                        val title = latest.cleanTitle.ifBlank { latest.displayName }
+                        navController.navigate(Routes.player(latest.uri, title, latest.displayName, latest.mediaKey))
+                    }
+                    onShortcutConsumed()
                 }
-                onShortcutConsumed()
             }
         }
     }
@@ -261,11 +284,15 @@ fun PranavAppRoot(
 
     var pendingRename by remember { mutableStateOf<Pair<Uri, String>?>(null) }
     val intentSenderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
+        val approved = res.resultCode == Activity.RESULT_OK
+        if (approved) {
             pendingRename?.let { (u, n) -> libraryViewModel.onRenamePermissionGranted(u, n) } ?: run {
+                libraryViewModel.onPendingVaultDeleteResult(true)
                 libraryViewModel.refresh()
                 musicViewModel.refresh()
             }
+        } else if (pendingRename == null) {
+            libraryViewModel.onPendingVaultDeleteResult(false)
         }
         pendingRename = null
     }
@@ -288,7 +315,8 @@ fun PranavAppRoot(
     }
 
     LaunchedEffect(externalPlayRequest) {
-        externalPlayRequest?.let { (uri, title, isAudio) ->
+        externalPlayRequest?.let { req ->
+            val uri = req.uri; val title = req.title; val isAudio = req.isAudio
             onExternalRequestConsumed()
             if (isAudio) {
                 musicViewModel.playVideoAsAudio(uri, title, 0L)
@@ -639,8 +667,8 @@ fun PranavAppRoot(
             route = Routes.FOLDER_DETAIL,
             arguments = listOf(navArgument("path") { type = NavType.StringType }, navArgument("name") { type = NavType.StringType }),
         ) { b ->
-            val path = Uri.decode(b.arguments?.getString("path").orEmpty())
-            val name = Uri.decode(b.arguments?.getString("name").orEmpty())
+            val path = b.arguments?.getString("path").orEmpty()
+            val name = b.arguments?.getString("name").orEmpty()
             FolderDetailScreen(
                 folderPath = path,
                 folderName = name,
@@ -659,7 +687,7 @@ fun PranavAppRoot(
             route = Routes.SERIES_DETAIL,
             arguments = listOf(navArgument("show") { type = NavType.StringType }),
         ) { b ->
-            val show = Uri.decode(b.arguments?.getString("show").orEmpty())
+            val show = b.arguments?.getString("show").orEmpty()
             SeriesDetailScreen(
                 showName = show,
                 series = libraryState.seriesByName(show),
@@ -685,7 +713,7 @@ fun PranavAppRoot(
         ) { b ->
             PlaylistDetailScreen(
                 playlistId = b.arguments?.getLong("id") ?: 0L,
-                playlistName = Uri.decode(b.arguments?.getString("name").orEmpty()),
+                playlistName = b.arguments?.getString("name").orEmpty(),
                 viewModel = playlistsViewModel,
                 onBack = { navController.popBackStack() },
                 onPlayUri = { u, t, k -> navController.navigate(Routes.player(u, t, t, k)) },
@@ -782,11 +810,11 @@ fun PranavAppRoot(
                 navArgument("cinema") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { b ->
-            val uri = Uri.decode(b.arguments?.getString("uri").orEmpty())
-            val title = Uri.decode(b.arguments?.getString("title").orEmpty())
-            val raw = Uri.decode(b.arguments?.getString("raw").orEmpty())
-            val key = Uri.decode(b.arguments?.getString("key").orEmpty())
-            val absPath = Uri.decode(b.arguments?.getString("path").orEmpty()).takeIf { it.isNotBlank() }
+            val uri = b.arguments?.getString("uri").orEmpty()
+            val title = b.arguments?.getString("title").orEmpty()
+            val raw = b.arguments?.getString("raw").orEmpty()
+            val key = b.arguments?.getString("key").orEmpty()
+            val absPath = b.arguments?.getString("path").orEmpty().takeIf { it.isNotBlank() }
             val zero = b.arguments?.getBoolean("zero") ?: false
             val isVault = b.arguments?.getBoolean("vault") ?: false
             val fromCinema = b.arguments?.getBoolean("cinema") ?: false
@@ -818,7 +846,7 @@ fun PranavAppRoot(
                 openedFromCinemaTab = fromCinema,
                 startFromZero = zero,
                 isVaultItem = isVault,
-                siblingUris = folderSiblings.map { Triple(it.uri.toString(), it.effectiveTitle(libraryState.preferences.cleanTitleMode), it.mediaKey) },
+                siblings = folderSiblings.map { PopupSiblingItem(it.uri.toString(), it.effectiveTitle(libraryState.preferences.cleanTitleMode), it.displayName, it.mediaKey, it.absolutePath, it.showName, it.durationMs, it.sizeBytes) },
                 siblingIndex = siblingIdx,
                 hasNextVideo = nextVideo != null,
                 onPlayNextVideo = nextVideo?.let { nxt ->
@@ -871,7 +899,7 @@ fun PranavAppRoot(
     }
 
     if (showMediaInfo) {
-        MediaInfoBottomSheet(mediaInfoState.second, mediaInfoState.first, { scope.launch { snackbar.showSnackbar("OpenSubtitles hash copied") } }) {
+        MediaInfoBottomSheet(mediaInfoState.info, mediaInfoState.isLoading, { scope.launch { snackbar.showSnackbar("OpenSubtitles hash copied") } }) {
             showMediaInfo = false
             libraryViewModel.clearMediaInfo()
         }

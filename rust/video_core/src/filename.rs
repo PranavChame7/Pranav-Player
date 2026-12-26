@@ -106,20 +106,21 @@ fn safe_prefix(s: &str, byte_end: usize) -> &str {
 pub fn parse_filename(filename: &str) -> ParsedFilename {
     let p = patterns();
     let trimmed = filename.trim();
-    let stem = p.ext.as_ref().map(|r| r.replace(trimmed, "").into_owned()).unwrap_or_else(|| trimmed.to_string());
-    let searchable = stem.replace('_', " ");
+    let raw_stem = p.ext.as_ref().map(|r| r.replace(trimmed, "").into_owned()).unwrap_or_else(|| trimmed.to_string());
+    // Replace underscores with spaces so regex word boundaries (\b) match names like Movie_Name_2020_1080p
+    let stem = raw_stem.replace('_', " ");
 
-    let resolution = p.resolution.as_ref().and_then(|r| r.find(&searchable)).map(|m| normalize_resolution(m.as_str()));
-    let hdr = p.hdr.as_ref().and_then(|r| r.find(&searchable)).map(|m| normalize_hdr(m.as_str()));
-    let bit_depth = p.bit_depth.as_ref().and_then(|r| r.captures(&searchable)).and_then(|c| c.get(1)).and_then(|m| m.as_str().parse::<u8>().ok());
-    let audio_codec = p.audio.as_ref().and_then(|r| r.find(&searchable)).map(|m| normalize_audio(m.as_str()));
-    let video_codec = p.video.as_ref().and_then(|r| r.find(&searchable)).map(|m| normalize_video(m.as_str()));
+    let resolution = p.resolution.as_ref().and_then(|r| r.find(&stem)).map(|m| normalize_resolution(m.as_str()));
+    let hdr = p.hdr.as_ref().and_then(|r| r.find(&stem)).map(|m| normalize_hdr(m.as_str()));
+    let bit_depth = p.bit_depth.as_ref().and_then(|r| r.captures(&stem)).and_then(|c| c.get(1)).and_then(|m| m.as_str().parse::<u8>().ok());
+    let audio_codec = p.audio.as_ref().and_then(|r| r.find(&stem)).map(|m| normalize_audio(m.as_str()));
+    let video_codec = p.video.as_ref().and_then(|r| r.find(&stem)).map(|m| normalize_video(m.as_str()));
 
     let mut season = None;
     let mut episode = None;
     let mut show_cut_index: Option<usize> = None;
 
-    if let Some(caps) = p.season_ep.as_ref().and_then(|r| r.captures(&searchable)) {
+    if let Some(caps) = p.season_ep.as_ref().and_then(|r| r.captures(&stem)) {
         if let (Some(s), Some(e)) = (caps.get(1), caps.get(2)) {
             season = s.as_str().parse::<u32>().ok();
             episode = e.as_str().parse::<u32>().ok();
@@ -128,18 +129,19 @@ pub fn parse_filename(filename: &str) -> ParsedFilename {
             episode = e.as_str().parse::<u32>().ok();
         }
         show_cut_index = caps.get(0).map(|m| m.start());
-    } else if let Some(caps) = p.anime_ep.as_ref().and_then(|r| r.captures(&searchable)) {
+    } else if let Some(caps) = p.anime_ep.as_ref().and_then(|r| r.captures(&stem)) {
         episode = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok());
         show_cut_index = caps.get(0).map(|m| m.start());
     }
 
-    let year_match = p.year.as_ref().and_then(|r| r.find(&searchable));
+    // Use the last year match that is NOT at the start of the filename (handles '1917 (2019)' & 'Blade Runner 2049 (2017)')
+    let year_match = p.year.as_ref().and_then(|r| r.find_iter(&stem).filter(|m| m.start() > 0).last());
     let year = year_match.and_then(|m| m.as_str().parse::<u32>().ok());
 
     let mut cut_at = stem.len();
     if let Some(idx) = show_cut_index { cut_at = cut_at.min(idx); }
     if let Some(ym) = year_match { if ym.start() > 1 { cut_at = cut_at.min(ym.start()); } }
-    if let Some(tok) = p.cut_tokens.as_ref().and_then(|r| r.find(&searchable)) { if tok.start() > 0 { cut_at = cut_at.min(tok.start()); } }
+    if let Some(tok) = p.cut_tokens.as_ref().and_then(|r| r.find(&stem)) { if tok.start() > 0 { cut_at = cut_at.min(tok.start()); } }
 
     let raw_prefix = safe_prefix(&stem, cut_at);
     let no_brackets = p.bracketed.as_ref().map(|r| r.replace_all(raw_prefix, " ").into_owned()).unwrap_or_else(|| raw_prefix.to_string());
@@ -185,6 +187,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preserves_year_inside_movie_titles() {
+        let br = parse_filename("Blade.Runner.2049.(2017).1080p.BluRay.x265.mkv");
+        assert_eq!(br.clean_title, "Blade Runner 2049");
+        assert_eq!(br.year, Some(2017));
+
+        let m1917 = parse_filename("1917 (2019) 2160p HDR10.mkv");
+        assert_eq!(m1917.clean_title, "1917");
+        assert_eq!(m1917.year, Some(2019));
+    }
+
+    #[test]
     fn strips_dual_audio_esub_and_formats_cinema_title() {
         let res = parse_filename("Interstellar.2014.1080p.BluRay.x265.10bit.Dual.Audio.ESub-PSA.mkv");
         assert_eq!(res.clean_title, "Interstellar");
@@ -199,6 +212,11 @@ mod tests {
         let m = parse_filename("सैराट_2016_🔥_1080p_HEVC.mkv");
         assert!(m.clean_title.contains("सैराट"));
         assert_eq!(m.year, Some(2016));
+        assert_eq!(m.resolution.as_deref(), Some("1080p"));
+        let u = parse_filename("Movie_Name_2020_1080p_x265.mkv");
+        assert_eq!(u.clean_title, "Movie Name");
+        assert_eq!(u.year, Some(2020));
+        assert_eq!(u.resolution.as_deref(), Some("1080p"));
         let empty = parse_filename("");
         assert_eq!(empty.clean_title, "");
     }

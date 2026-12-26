@@ -100,6 +100,30 @@ fn ass_override_regex() -> Option<&'static Regex> {
     RE.get_or_init(|| Regex::new(r"\{[^}]*\}").ok()).as_ref()
 }
 
+fn srt_vtt_tag_regex() -> Option<&'static Regex> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?is)</?(?:i|b|u|s|font|c|v|lang|ruby|rt)\b[^>]*>").ok()).as_ref()
+}
+
+fn clean_srt_vtt_markup(raw: &str) -> String {
+    let no_ass = ass_override_regex()
+        .map(|re| re.replace_all(raw, "").into_owned())
+        .unwrap_or_else(|| raw.to_string());
+    let no_tags = srt_vtt_tag_regex()
+        .map(|re| re.replace_all(&no_ass, "").into_owned())
+        .unwrap_or(no_ass);
+    no_tags
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .trim()
+        .to_string()
+}
+
 fn detect_format(text: &str, hint: &str) -> &'static str {
     let lower_hint = hint.trim().to_ascii_lowercase();
     if lower_hint == "ass" || lower_hint == "ssa" { return "ass"; }
@@ -129,7 +153,8 @@ fn parse_srt_or_vtt(text: &str, is_vtt: bool) -> Vec<SubtitleCue> {
         let Some(end_rest) = timing_parts.next() else { continue };
         let end_raw = end_rest.split_whitespace().next().unwrap_or("");
         let (Some(start_ms), Some(end_ms)) = (parse_hms_ms(start_raw), parse_hms_ms(end_raw)) else { continue };
-        let body = lines.get(arrow_idx + 1..).unwrap_or(&[]).join("\n");
+        let raw_body = lines.get(arrow_idx + 1..).unwrap_or(&[]).join("\n");
+        let body = clean_srt_vtt_markup(&raw_body);
         if body.is_empty() { continue; }
         cues.push(SubtitleCue { index: next_index, start_ms, end_ms: end_ms.max(start_ms), text: body, style: None });
         next_index = next_index.saturating_add(1);
@@ -304,17 +329,26 @@ pub fn match_local_subtitles(video_path: &str, candidate_paths: &[String]) -> Ve
                 score -= 50;
             }
 
+            let mut has_content_match = cand_stem_lower == video_stem_lower
+                || cand_stem_lower.starts_with(&video_stem_lower)
+                || (video_parsed.season.is_some()
+                    && video_parsed.season == cand_parsed.season
+                    && video_parsed.episode == cand_parsed.episode);
+
             if !video_tokens.is_empty() && !cand_tokens.is_empty() {
                 let overlap = video_tokens.intersection(&cand_tokens).count() as i32;
                 let union = video_tokens.union(&cand_tokens).count().max(1) as i32;
                 let jaccard = (overlap * 50) / union;
                 score += jaccard;
-                if overlap > 0 && reasons.is_empty() {
-                    reasons.push("title overlap");
+                if overlap > 0 {
+                    has_content_match = true;
+                    if reasons.is_empty() {
+                        reasons.push("title overlap");
+                    }
                 }
             }
 
-            if score >= 25 {
+            if has_content_match && score >= 45 {
                 Some(SubtitleMatch {
                     path: cand.clone(),
                     score,

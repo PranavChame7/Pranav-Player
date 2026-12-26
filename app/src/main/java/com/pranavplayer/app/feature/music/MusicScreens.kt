@@ -242,7 +242,14 @@ fun MusicLibraryView(
                 else MusicTrackList(state.favorites, state.currentTrack?.mediaKey, onPlayTracks, onAddPlayNext, onToggleFavorite, onHideTrackToVault)
             }
             MusicSubTab.ALBUMS -> {
-                val albums = remember(state.tracks) { state.tracks.groupBy { it.album }.entries.sortedBy { it.key.lowercase() } }
+                val albums = remember(state.tracks) {
+                    state.tracks.groupBy { it.album }.mapValues { (_, items) ->
+                        items.sortedWith(
+                            compareBy<MusicTrack> { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+                        )
+                    }.entries.sortedBy { it.key.lowercase() }
+                }
                 val featuredRowState = rememberLazyListState()
                 LazyColumn(contentPadding = PaddingValues(top = 6.dp, bottom = 152.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (albums.size >= 2) {
@@ -256,6 +263,7 @@ fun MusicLibraryView(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     items(albums.take(10), key = { "feat_${it.key}" }) { (album, list) ->
+                                        val firstTrack = list.firstOrNull() ?: return@items
                                         Surface(
                                             modifier = Modifier
                                                 .width(156.dp)
@@ -268,9 +276,9 @@ fun MusicLibraryView(
                                             border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
                                         ) {
                                             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                AlbumArtwork(list.first().albumArtUri, album, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
+                                                AlbumArtwork(firstTrack.albumArtUri, album, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)))
                                                 Text(album, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(list.first().artist, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(firstTrack.artist, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                     }
@@ -279,6 +287,7 @@ fun MusicLibraryView(
                         }
                     }
                     items(albums, key = { it.key }) { (album, list) ->
+                        val firstTrack = list.firstOrNull() ?: return@items
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).scrollReveal3D().pressTilt3D(maxTiltDeg = 5f).clip(RoundedCornerShape(16.dp)).clickable { onPlayTracks(list, 0, false) },
                             shape = RoundedCornerShape(16.dp),
@@ -286,11 +295,11 @@ fun MusicLibraryView(
                             border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
                         ) {
                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                AlbumArtwork(list.first().albumArtUri, album, Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)))
+                                AlbumArtwork(firstTrack.albumArtUri, album, Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)))
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(album, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${list.first().artist} · ${list.size} tracks", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${firstTrack.artist} · ${list.size} tracks", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Icon(Icons.Rounded.Album, null, tint = MaterialTheme.colorScheme.primary)
                             }
@@ -898,7 +907,7 @@ fun NowPlayingScreen(
 
     if (showSpeedSleepSheet) {
         ModalBottomSheet(onDismissRequest = { showSpeedSleepSheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Playback Speed: %.2f×".format(state.playbackSpeed), style = MaterialTheme.typography.titleMedium)
                 Slider(value = state.playbackSpeed, onValueChange = { viewModel.setPlaybackSpeed((it * 20).toInt() / 20f) }, valueRange = 0.5f..2.0f)
                 Text("Sleep Timer (5s Fade-Out)", style = MaterialTheme.typography.titleMedium)

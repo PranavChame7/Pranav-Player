@@ -21,7 +21,9 @@ import com.pranavplayer.app.core.datastore.VideoFilter
 import com.pranavplayer.app.core.datastore.VideoSortField
 import com.pranavplayer.app.core.datastore.VisualEffectsMode
 import com.pranavplayer.app.core.ui.motion.PranavMotionConfig
+import com.pranavplayer.app.core.datastore.UserPreferencesRepository
 import com.pranavplayer.app.core.media.FormatUtils
+import com.pranavplayer.app.core.media.MediaStoreRepository
 import com.pranavplayer.app.core.media.MkvClusterScanner
 import com.pranavplayer.app.core.media.SmartDecoderRouter
 import com.pranavplayer.app.core.media.VlcEngineMapper
@@ -33,6 +35,7 @@ import com.pranavplayer.app.feature.player.PlayerSeekMath
 import com.pranavplayer.app.feature.player.CinemaPicturePreset
 import com.pranavplayer.app.feature.player.ColorFilterState
 import com.pranavplayer.app.feature.player.VideoZoomEngine
+import com.pranavplayer.app.feature.player.formatPlaybackSpeed
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -103,7 +106,54 @@ class PranavCoreTests {
     }
 
     @Test
-    fun v53OutOfBoxDefaultsAreCleanSafeAndOptimal() {
+    fun v8CriticalFixesUnitTestsPass() {
+        // Resolution sort: 360p (640x360) must rank strictly BELOW 480p (854x480)
+        assertTrue(FormatUtils.resolutionRank(640, 360, "360p") < FormatUtils.resolutionRank(854, 480, "480p"))
+        assertEquals(480, FormatUtils.resolutionRank(854, 480, "480p"))
+        assertEquals(360, FormatUtils.resolutionRank(640, 360, "360p"))
+        assertEquals(1080, FormatUtils.resolutionRank(1920, 1080, "1080p"))
+        assertEquals(2160, FormatUtils.resolutionRank(3840, 2160, "4K"))
+
+        // PranavBackupPayload includes V8 engine & AutoTune fields and round-trips cleanly
+        val payload = PranavBackupPayload(
+            videoPlaybackEngine = VideoPlaybackEngine.VLC_NATIVE.name,
+            autotuneStrengthPercent = 65,
+            autotuneKey = "A",
+            autotuneScale = "MAJOR",
+            autotuneRetuneSpeedPercent = 70,
+        )
+        val encoded = PranavBackupSerializer.encode(payload)
+        val decoded = PranavBackupSerializer.decodeValidated(encoded).getOrThrow()
+        assertEquals(VideoPlaybackEngine.VLC_NATIVE.name, decoded.videoPlaybackEngine)
+        assertEquals(65, decoded.autotuneStrengthPercent)
+        assertEquals("A", decoded.autotuneKey)
+    }
+
+    @Test
+    fun v7BugFixesUnitTestsPass() {
+        // Phase 2.5: Speed formatting (1.25 must NEVER show as 1.3!)
+        assertEquals("1.25", formatPlaybackSpeed(1.25f))
+        assertEquals("1.5", formatPlaybackSpeed(1.50f))
+        assertEquals("2", formatPlaybackSpeed(2.0f))
+        assertEquals("0.75", formatPlaybackSpeed(0.75f))
+
+        // Phase 4.2: Rename preserves original extension even when new name has dots
+        assertEquals("Episode 1.5.mkv", MediaStoreRepository.ensurePreservedExtension("S01E01.mkv", "Episode 1.5"))
+        assertEquals("Episode 1.5.mkv", MediaStoreRepository.ensurePreservedExtension("S01E01.mkv", "Episode 1.5.MKV"))
+        assertEquals("My Movie.mp4", MediaStoreRepository.ensurePreservedExtension("raw.mp4", "My Movie"))
+
+        // Phase 5: PBKDF2-HMAC-SHA256 PIN hashing & legacy SHA-256 verification compatibility
+        val salt = "0123456789abcdef0123456789abcdef"
+        val pbkdf2 = UserPreferencesRepository.pbkdf2Hash("2580", salt, 1_000)
+        assertTrue(pbkdf2.startsWith("pbkdf2\$1000\$"))
+        assertTrue(UserPreferencesRepository.verifyPinHash("2580", salt, pbkdf2))
+        assertTrue(!UserPreferencesRepository.verifyPinHash("0000", salt, pbkdf2))
+        val legacy = UserPreferencesRepository.legacySha256("$salt:2580")
+        assertTrue(UserPreferencesRepository.verifyPinHash("2580", salt, legacy))
+    }
+
+    @Test
+    fun v7OutOfBoxDefaultsAreCleanSafeAndOptimal() {
         val defaults = UserPreferences()
         assertEquals(VideoPlaybackEngine.MEDIA3_RUST, defaults.videoPlaybackEngine)
         assertEquals(VisualEffectsMode.BALANCED, defaults.visualEffectsMode)

@@ -65,7 +65,10 @@ class MediaStoreRepository @Inject constructor(
             add(MediaStore.Video.Media.BUCKET_ID)
             add(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
             @Suppress("DEPRECATION") add(MediaStore.Video.Media.DATA)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Video.Media.RELATIVE_PATH)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Video.Media.RELATIVE_PATH)
+                add(MediaStore.MediaColumns.VOLUME_NAME)
+            }
         }.toTypedArray()
 
         val result = mutableListOf<VideoItem>()
@@ -84,6 +87,7 @@ class MediaStoreRepository @Inject constructor(
                 val bNameCol = c.getColumnIndexOrThrow(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
                 @Suppress("DEPRECATION") val dataCol = c.getColumnIndex(MediaStore.Video.Media.DATA)
                 val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH) else -1
+                val volCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) c.getColumnIndex(MediaStore.MediaColumns.VOLUME_NAME) else -1
 
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
@@ -92,7 +96,8 @@ class MediaStoreRepository @Inject constructor(
                     val displayName = c.getString(nameCol).orEmpty().ifBlank { "Video_$id" }
                     val absPath = if (dataCol >= 0) c.getString(dataCol) else null
                     val rawRel = if (relCol >= 0) c.getString(relCol) else null
-                    val folderPath = normalizeFolderPath(rawRel, absPath, c.getString(bNameCol))
+                    val volName = if (volCol >= 0) c.getString(volCol).orEmpty().ifBlank { MediaStore.VOLUME_EXTERNAL_PRIMARY } else "external_primary"
+                    val folderPath = normalizeFolderPath(rawRel, absPath, c.getString(bNameCol), volName)
                     val folderName = c.getString(bNameCol)?.takeIf { it.isNotBlank() }
                         ?: folderPath.trimEnd('/').substringAfterLast('/').ifBlank { "Internal Storage" }
                     val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
@@ -125,6 +130,7 @@ class MediaStoreRepository @Inject constructor(
                             folderName = folderName,
                             folderPath = folderPath,
                             relativePath = rawRel?.trimEnd('/') ?: folderPath,
+                            volumeName = volName,
                             absolutePath = absPath,
                             durationMs = c.getLong(durCol).coerceAtLeast(0L),
                             sizeBytes = size,
@@ -157,13 +163,17 @@ class MediaStoreRepository @Inject constructor(
             add(MediaStore.Audio.Media.ARTIST)
             add(MediaStore.Audio.Media.ALBUM)
             add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.TRACK)
             add(MediaStore.Audio.Media.DISPLAY_NAME)
             add(MediaStore.Audio.Media.DURATION)
             add(MediaStore.Audio.Media.SIZE)
             add(MediaStore.Audio.Media.MIME_TYPE)
             add(MediaStore.Audio.Media.DATE_ADDED)
             @Suppress("DEPRECATION") add(MediaStore.Audio.Media.DATA)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.Audio.Media.RELATIVE_PATH)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+                add(MediaStore.MediaColumns.VOLUME_NAME)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(MediaStore.Audio.Media.BITRATE)
         }.toTypedArray()
 
@@ -178,6 +188,7 @@ class MediaStoreRepository @Inject constructor(
                 val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val trackCol = c.getColumnIndex(MediaStore.Audio.Media.TRACK)
                 val nameCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val durCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
@@ -185,6 +196,7 @@ class MediaStoreRepository @Inject constructor(
                 val addedCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 @Suppress("DEPRECATION") val dataCol = c.getColumnIndex(MediaStore.Audio.Media.DATA)
                 val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH) else -1
+                val volCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) c.getColumnIndex(MediaStore.MediaColumns.VOLUME_NAME) else -1
                 val brCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) c.getColumnIndex(MediaStore.Audio.Media.BITRATE) else -1
 
                 while (c.moveToNext()) {
@@ -194,7 +206,8 @@ class MediaStoreRepository @Inject constructor(
 
                     val absPath = if (dataCol >= 0) c.getString(dataCol) else null
                     val rawRel = if (relCol >= 0) c.getString(relCol) else null
-                    val folderPath = normalizeFolderPath(rawRel, absPath, "Music")
+                    val volName = if (volCol >= 0) c.getString(volCol).orEmpty().ifBlank { MediaStore.VOLUME_EXTERNAL_PRIMARY } else "external_primary"
+                    val folderPath = normalizeFolderPath(rawRel, absPath, "Music", volName)
                     // Smart Junk-Audio filter: skip WhatsApp voice notes / call recordings / system alarms when filter active
                     if (minDurationSec > 0 && isJunkAudioPath(folderPath)) continue
 
@@ -218,9 +231,11 @@ class MediaStoreRepository @Inject constructor(
                             album = album,
                             albumId = albumId,
                             albumArtUri = ContentUris.withAppendedId(albumArtBase, albumId),
+                            trackNumber = if (trackCol >= 0) c.getInt(trackCol).coerceAtLeast(0) else 0,
                             displayName = displayName,
                             folderName = folderPath.substringAfterLast('/').ifBlank { "Music" },
                             folderPath = folderPath,
+                            volumeName = volName,
                             absolutePath = absPath,
                             durationMs = dur,
                             sizeBytes = size,
@@ -239,10 +254,7 @@ class MediaStoreRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             val sanitized = newDisplayName.trim()
             if (sanitized.isBlank()) return@withContext ScopedStorageActionResult.Error("Filename cannot be empty.")
-            val finalName = if (sanitized.contains('.')) sanitized else {
-                val ext = originalDisplayName.substringAfterLast('.', "")
-                if (ext.isNotBlank()) "$sanitized.$ext" else sanitized
-            }
+            val finalName = ensurePreservedExtension(originalDisplayName, sanitized)
             try {
                 val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, finalName) }
                 val rows = contentResolver.update(uri, values, null, null)
@@ -300,15 +312,39 @@ class MediaStoreRepository @Inject constructor(
             lower.contains("call_rec")
     }
 
-    private fun normalizeFolderPath(relativePath: String?, absolutePath: String?, bucketName: String?): String {
-        if (!relativePath.isNullOrBlank()) return relativePath.trim('/').ifBlank { "Root" }
-        if (!absolutePath.isNullOrBlank()) {
-            val cleaned = File(absolutePath).parent.orEmpty()
-                .removePrefix("/storage/emulated/0/")
-                .removePrefix("/storage/emulated/0")
-                .trim('/')
-            return cleaned.ifBlank { bucketName ?: "Root" }
+    private fun normalizeFolderPath(
+        relativePath: String?,
+        absolutePath: String?,
+        bucketName: String?,
+        volumeName: String = "external_primary",
+    ): String {
+        val base = when {
+            !relativePath.isNullOrBlank() -> relativePath.trim('/').ifBlank { "Root" }
+            !absolutePath.isNullOrBlank() -> {
+                val cleaned = File(absolutePath).parent.orEmpty()
+                    .removePrefix("/storage/emulated/0/")
+                    .removePrefix("/storage/emulated/0")
+                    .trim('/')
+                cleaned.ifBlank { bucketName ?: "Root" }
+            }
+            else -> bucketName?.takeIf { it.isNotBlank() } ?: "Root"
         }
-        return bucketName?.takeIf { it.isNotBlank() } ?: "Root"
+        val isPrimary = volumeName.isBlank() || volumeName.equals("external_primary", ignoreCase = true)
+        return if (isPrimary) base else "SD($volumeName)/$base"
+    }
+
+    companion object {
+        /**
+         * Phase 4.2: Always preserves the original file extension unless the new name
+         * already ends with that exact extension (case-insensitive). Fixes names like `Ep 1.5`.
+         */
+        fun ensurePreservedExtension(originalDisplayName: String, rawNewName: String): String {
+            val trimmed = rawNewName.trim()
+            if (trimmed.isBlank()) return trimmed
+            val dotIdx = originalDisplayName.lastIndexOf('.')
+            if (dotIdx <= 0 || dotIdx == originalDisplayName.lastIndex) return trimmed
+            val ext = originalDisplayName.substring(dotIdx + 1)
+            return if (trimmed.endsWith(".$ext", ignoreCase = true)) trimmed else "$trimmed.$ext"
+        }
     }
 }

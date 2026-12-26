@@ -1,6 +1,9 @@
 package com.pranavplayer.app.core.datastore
 
+import android.content.Context
 import androidx.datastore.core.DataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -21,13 +24,19 @@ import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class UserPreferencesRepository @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val dataStore: DataStore<Preferences>,
 ) {
+    private val queueCheckpointFile: File
+        get() = File(appContext.filesDir, "music_queue_checkpoint.json")
+    private val queueLock = Any()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data
@@ -59,6 +68,7 @@ class UserPreferencesRepository @Inject constructor(
                 fftVisualizerMode = enumOr(p[K.FFT_VISUALIZER_MODE], FftVisualizerMode.OFF),
                 lastBackupAt = p[K.LAST_BACKUP_AT] ?: 0L,
                 monthlyBackupReminder = p[K.MONTHLY_BACKUP_REMINDER] ?: true,
+                experimentalFeaturesEnabled = p[K.EXPERIMENTAL_FEATURES] ?: false,
                 folderViewMode = enumOr(p[K.FOLDER_VIEW], FolderViewMode.FLAT),
                 musicFolderViewMode = enumOr(p[K.MUSIC_FOLDER_VIEW], FolderViewMode.FLAT),
                 videoLayoutMode = enumOr(p[K.VIDEO_LAYOUT], VideoLayoutMode.DETAILED_LIST),
@@ -70,6 +80,8 @@ class UserPreferencesRepository @Inject constructor(
                 seriesLanguagePrefs = seriesLangs,
                 vaultPinHash = p[K.VAULT_PIN_HASH].orEmpty(),
                 vaultPinSalt = p[K.VAULT_PIN_SALT].orEmpty(),
+                vaultFailedAttempts = p[K.VAULT_FAILED_ATTEMPTS] ?: 0,
+                vaultLockoutUntilMs = p[K.VAULT_LOCKOUT_UNTIL] ?: 0L,
                 vaultBiometricEnabled = p[K.VAULT_BIO] ?: true,
                 vaultStealthMode = p[K.VAULT_STEALTH] ?: false,
                 vaultSecretGesture = enumOr(p[K.VAULT_GESTURE], VaultSecretGesture.LONG_PRESS_HEADER),
@@ -103,14 +115,35 @@ class UserPreferencesRepository @Inject constructor(
                 autotuneRetuneSpeedPercent = p[K.AUTOTUNE_SPEED] ?: 65,
                 junkAudioMinDurationSec = p[K.JUNK_AUDIO_SEC] ?: 30,
                 musicCrossfadeSeconds = p[K.CROSSFADE_SEC] ?: 0,
-                musicAutoplaySimilar = p[K.MUSIC_AUTOPLAY] ?: true,
+                musicAutoplaySimilar = p[K.MUSIC_AUTOPLAY] ?: false,
             )
         }
 
-    suspend fun saveMusicQueueCheckpoint(checkpoint: MusicQueueCheckpoint) { dataStore.edit { it[K.MUSIC_QUEUE_CHECKPOINT] = json.encodeToString(checkpoint) } }
+    /** Stored in a dedicated file outside Settings DataStore so 3-second playback saves NEVER trigger preferencesFlow recomposition. */
+    suspend fun saveMusicQueueCheckpoint(checkpoint: MusicQueueCheckpoint) {
+        val encoded = json.encodeToString(checkpoint)
+        synchronized(queueLock) {
+            runCatching {
+                val tmp = File(appContext.filesDir, "music_queue_checkpoint.json.tmp")
+                tmp.writeText(encoded, Charsets.UTF_8)
+                if (!tmp.renameTo(queueCheckpointFile)) {
+                    queueCheckpointFile.writeText(encoded, Charsets.UTF_8)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
     suspend fun loadMusicQueueCheckpoint(): MusicQueueCheckpoint? {
-        val raw = dataStore.data.catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }.first()[K.MUSIC_QUEUE_CHECKPOINT].orEmpty()
-        return if (raw.isBlank()) null else runCatching { json.decodeFromString<MusicQueueCheckpoint>(raw) }.getOrNull()
+        val fileRaw = synchronized(queueLock) {
+            runCatching { queueCheckpointFile.takeIf { it.exists() }?.readText(Charsets.UTF_8) }.getOrNull()
+        }
+        if (!fileRaw.isNullOrBlank()) {
+            return runCatching { json.decodeFromString<MusicQueueCheckpoint>(fileRaw) }.getOrNull()
+        }
+        // One-time migration fallback from legacy DataStore key
+        val legacyRaw = dataStore.data.catch { if (it is IOException) emit(androidx.datastore.preferences.core.emptyPreferences()) else throw it }.first()[K.MUSIC_QUEUE_CHECKPOINT].orEmpty()
+        return if (legacyRaw.isBlank()) null else runCatching { json.decodeFromString<MusicQueueCheckpoint>(legacyRaw) }.getOrNull()
     }
 
     /** Restores all UI, playback engine, gesture, and DSP preferences to clean v5.3 defaults (preserves Vault PIN & queue). */
@@ -118,12 +151,14 @@ class UserPreferencesRepository @Inject constructor(
         dataStore.edit { prefs ->
             val pinHash = prefs[K.VAULT_PIN_HASH]
             val pinSalt = prefs[K.VAULT_PIN_SALT]
-            val queueCp = prefs[K.MUSIC_QUEUE_CHECKPOINT]
+            val failedAttempts = prefs[K.VAULT_FAILED_ATTEMPTS]
+            val lockoutUntil = prefs[K.VAULT_LOCKOUT_UNTIL]
             val onboarded = prefs[K.ONBOARDING_DONE]
             prefs.clear()
             if (!pinHash.isNullOrBlank()) prefs[K.VAULT_PIN_HASH] = pinHash
             if (!pinSalt.isNullOrBlank()) prefs[K.VAULT_PIN_SALT] = pinSalt
-            if (!queueCp.isNullOrBlank()) prefs[K.MUSIC_QUEUE_CHECKPOINT] = queueCp
+            if (failedAttempts != null && failedAttempts > 0) prefs[K.VAULT_FAILED_ATTEMPTS] = failedAttempts
+            if (lockoutUntil != null && lockoutUntil > 0L) prefs[K.VAULT_LOCKOUT_UNTIL] = lockoutUntil
             if (onboarded != null) prefs[K.ONBOARDING_DONE] = onboarded
         }
     }
@@ -140,6 +175,7 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setFftVisualizerMode(mode: FftVisualizerMode) { dataStore.edit { it[K.FFT_VISUALIZER_MODE] = mode.name } }
     suspend fun setLastBackupAt(epochMs: Long) { dataStore.edit { it[K.LAST_BACKUP_AT] = epochMs } }
     suspend fun setMonthlyBackupReminder(enabled: Boolean) { dataStore.edit { it[K.MONTHLY_BACKUP_REMINDER] = enabled } }
+    suspend fun setExperimentalFeaturesEnabled(enabled: Boolean) { dataStore.edit { it[K.EXPERIMENTAL_FEATURES] = enabled } }
     suspend fun setLaunchOrientationMode(mode: LaunchOrientationMode) { dataStore.edit { it[K.LAUNCH_ORIENTATION] = mode.name } }
     suspend fun setMovieOrientationThresholdMin(minutes: Int) { dataStore.edit { it[K.MOVIE_THRESHOLD_MIN] = minutes.coerceIn(10, 60) } }
     suspend fun setResumeBehavior(behavior: ResumeBehavior) { dataStore.edit { it[K.RESUME_BEHAVIOR] = behavior.name } }
@@ -175,12 +211,51 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setVaultPin(pin: String) {
         val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }.joinToString("") { "%02x".format(it) }
-        dataStore.edit { it[K.VAULT_PIN_SALT] = salt; it[K.VAULT_PIN_HASH] = sha256("$salt:$pin") }
+        val hash = pbkdf2Hash(pin, salt)
+        dataStore.edit {
+            it[K.VAULT_PIN_SALT] = salt
+            it[K.VAULT_PIN_HASH] = hash
+            it[K.VAULT_FAILED_ATTEMPTS] = 0
+            it[K.VAULT_LOCKOUT_UNTIL] = 0L
+        }
     }
 
     fun verifyVaultPin(pin: String, prefs: UserPreferences): Boolean {
         if (!prefs.hasVaultPin) return false
-        return MessageDigest.isEqual(sha256("${prefs.vaultPinSalt}:$pin").toByteArray(), prefs.vaultPinHash.toByteArray())
+        if (System.currentTimeMillis() < prefs.vaultLockoutUntilMs) return false
+        return verifyPinHash(pin, prefs.vaultPinSalt, prefs.vaultPinHash)
+    }
+
+    suspend fun verifyAndUpgradeVaultPin(pin: String, prefs: UserPreferences): Boolean {
+        if (!prefs.hasVaultPin) return false
+        val now = System.currentTimeMillis()
+        if (now < prefs.vaultLockoutUntilMs) return false
+        val matched = verifyPinHash(pin, prefs.vaultPinSalt, prefs.vaultPinHash)
+        if (matched) {
+            if (!prefs.vaultPinHash.startsWith(PBKDF2_PREFIX)) {
+                // Transparently upgrade legacy SHA-256 PIN hash to PBKDF2-HMAC-SHA256
+                setVaultPin(pin)
+            } else if (prefs.vaultFailedAttempts > 0 || prefs.vaultLockoutUntilMs > 0L) {
+                dataStore.edit {
+                    it[K.VAULT_FAILED_ATTEMPTS] = 0
+                    it[K.VAULT_LOCKOUT_UNTIL] = 0L
+                }
+            }
+        } else {
+            val nextFails = prefs.vaultFailedAttempts + 1
+            val cooldownMs = when {
+                nextFails >= 6 -> 60_000L
+                nextFails == 5 -> 30_000L
+                nextFails == 4 -> 15_000L
+                nextFails == 3 -> 5_000L
+                else -> 0L
+            }
+            dataStore.edit {
+                it[K.VAULT_FAILED_ATTEMPTS] = nextFails
+                it[K.VAULT_LOCKOUT_UNTIL] = if (cooldownMs > 0L) now + cooldownMs else 0L
+            }
+        }
+        return matched
     }
 
     suspend fun setVaultBiometric(enabled: Boolean) { dataStore.edit { it[K.VAULT_BIO] = enabled } }
@@ -218,6 +293,32 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setMusicCrossfadeSeconds(sec: Int) { dataStore.edit { it[K.CROSSFADE_SEC] = sec.coerceIn(0, 12) } }
     suspend fun setMusicAutoplaySimilar(enabled: Boolean) { dataStore.edit { it[K.MUSIC_AUTOPLAY] = enabled } }
 
+    companion object {
+        const val PBKDF2_ITERATIONS = 120_000
+        const val PBKDF2_PREFIX = "pbkdf2\$$PBKDF2_ITERATIONS\$"
+
+        fun pbkdf2Hash(pin: String, salt: String, iterations: Int = PBKDF2_ITERATIONS): String {
+            val spec = PBEKeySpec(pin.toCharArray(), salt.toByteArray(Charsets.UTF_8), iterations, 256)
+            val derived = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            spec.clearPassword()
+            return "pbkdf2\$$iterations\$" + derived.joinToString("") { "%02x".format(it) }
+        }
+
+        fun legacySha256(input: String): String =
+            MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+
+        fun verifyPinHash(pin: String, salt: String, storedHash: String): Boolean {
+            if (storedHash.startsWith("pbkdf2\$")) {
+                val parts = storedHash.split('$')
+                val iters = parts.getOrNull(1)?.toIntOrNull() ?: PBKDF2_ITERATIONS
+                val candidate = pbkdf2Hash(pin, salt, iters)
+                return MessageDigest.isEqual(candidate.toByteArray(Charsets.UTF_8), storedHash.toByteArray(Charsets.UTF_8))
+            }
+            val legacy = legacySha256("$salt:$pin")
+            return MessageDigest.isEqual(legacy.toByteArray(Charsets.UTF_8), storedHash.toByteArray(Charsets.UTF_8))
+        }
+    }
+
     private fun sha256(input: String): String = MessageDigest.getInstance("SHA-256").digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
     private inline fun <reified T : Enum<T>> enumOr(raw: String?, fallback: T): T = raw?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: fallback
 
@@ -234,6 +335,7 @@ class UserPreferencesRepository @Inject constructor(
         val FFT_VISUALIZER_MODE = stringPreferencesKey("fft_visualizer_mode")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         val MONTHLY_BACKUP_REMINDER = booleanPreferencesKey("monthly_backup_reminder")
+        val EXPERIMENTAL_FEATURES = booleanPreferencesKey("experimental_features_enabled")
         val FOLDER_VIEW = stringPreferencesKey("folder_view_mode")
         val MUSIC_FOLDER_VIEW = stringPreferencesKey("music_folder_view_mode")
         val VIDEO_LAYOUT = stringPreferencesKey("video_layout_mode")
@@ -246,6 +348,8 @@ class UserPreferencesRepository @Inject constructor(
         val SERIES_LANG_PREFS = stringPreferencesKey("series_lang_prefs_json")
         val VAULT_PIN_HASH = stringPreferencesKey("vault_pin_hash")
         val VAULT_PIN_SALT = stringPreferencesKey("vault_pin_salt")
+        val VAULT_FAILED_ATTEMPTS = intPreferencesKey("vault_failed_attempts")
+        val VAULT_LOCKOUT_UNTIL = longPreferencesKey("vault_lockout_until_ms")
         val VAULT_BIO = booleanPreferencesKey("vault_bio")
         val VAULT_STEALTH = booleanPreferencesKey("vault_stealth")
         val VAULT_GESTURE = stringPreferencesKey("vault_gesture")

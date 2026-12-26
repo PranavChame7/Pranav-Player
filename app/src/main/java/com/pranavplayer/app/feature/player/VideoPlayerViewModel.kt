@@ -34,7 +34,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +97,9 @@ class VideoPlayerViewModel @Inject constructor(
     val isBluetoothConnected: StateFlow<Boolean> = bluetoothAudioMonitor.observeBluetoothAudioConnected()
         .stateIn(viewModelScope, SharingStarted.Eagerly, bluetoothAudioMonitor.isBluetoothOutputConnected())
 
+    private val _subtitleMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val subtitleMessages: SharedFlow<String> = _subtitleMessages.asSharedFlow()
+
     private val _chapters = MutableStateFlow<List<ChapterMarker>>(emptyList())
     val chapters: StateFlow<List<ChapterMarker>> = _chapters.asStateFlow()
 
@@ -148,17 +154,31 @@ class VideoPlayerViewModel @Inject constructor(
         thumbnailManager.clearScrubPreviewCache()
     }
 
+    suspend fun extractFrameForCapture(uri: Uri, timeMs: Long): Bitmap? =
+        thumbnailManager.extractSeekPreviewFrame(uri, timeMs)
+
     suspend fun saveFrameAsVideoThumbnail(mediaKey: String, bitmap: Bitmap): Boolean {
         if (mediaKey.isBlank()) return false
         return thumbnailManager.saveCustomThumbnailBitmap(mediaKey, "VIDEO", bitmap).isSuccess
     }
 
-    fun loadChaptersAndSubtitles(uri: Uri, absolutePath: String?, savedExternalSubUri: String?, savedSubDelayMs: Long) {
+    fun loadChaptersAndSubtitles(
+        uri: Uri,
+        absolutePath: String?,
+        savedExternalSubUri: String?,
+        savedSubDelayMs: Long,
+        mediaKey: String = "",
+    ) {
         viewModelScope.launch {
-            _chapters.value = mediaInfoExtractor.extractChapters(uri)
+            _chapters.value = runCatching { mediaInfoExtractor.extractChapters(uri) }.getOrDefault(emptyList())
         }
         if (!savedExternalSubUri.isNullOrBlank()) {
-            loadExternalSubtitleFromUri(Uri.parse(savedExternalSubUri), isSecondary = false, delayMs = savedSubDelayMs)
+            loadExternalSubtitleFromUri(
+                uri = Uri.parse(savedExternalSubUri),
+                isSecondary = false,
+                delayMs = savedSubDelayMs,
+                mediaKey = mediaKey,
+            )
             return
         }
         if (!absolutePath.isNullOrBlank()) {
@@ -180,15 +200,32 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
-    fun loadExternalSubtitleFromUri(uri: Uri, isSecondary: Boolean, delayMs: Long = 0L, srcFps: Double = 0.0, dstFps: Double = 0.0) {
+    fun loadExternalSubtitleFromUri(
+        uri: Uri,
+        isSecondary: Boolean,
+        delayMs: Long = 0L,
+        srcFps: Double = 0.0,
+        dstFps: Double = 0.0,
+        mediaKey: String = "",
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@launch
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            if (bytes == null) {
+                onSubtitleMissing(mediaKey, isSecondary)
+                return@launch
+            }
             val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Subtitle"
             val ext = name.substringAfterLast('.', "")
-            val parsed = RustMediaUtils.parseSubtitle(bytes, ext, delayMs, srcFps, dstFps)
+            val parsed = runCatching { RustMediaUtils.parseSubtitle(bytes, ext, delayMs, srcFps, dstFps) }.getOrNull()
+            if (parsed == null) {
+                _subtitleMessages.tryEmit("Could not parse subtitle file")
+                return@launch
+            }
             val track = ExternalSubtitleTrack(name, uri.toString(), parsed.format, parsed.detectedEncoding, bytes, parsed.cues)
             if (isSecondary) {
                 _secondaryExternalSub.value = track
@@ -199,16 +236,33 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
+    private suspend fun onSubtitleMissing(mediaKey: String, isSecondary: Boolean) {
+        if (!isSecondary) {
+            _primaryExternalSub.value = null
+            sessionManager.updateExternalSubCues(emptyList())
+            if (mediaKey.isNotBlank()) {
+                runCatching { playbackStateDao.clearExternalSubtitleUri(mediaKey) }
+            }
+        } else {
+            _secondaryExternalSub.value = null
+        }
+        _subtitleMessages.tryEmit("Saved subtitle file not found — cleared")
+    }
+
     fun reapplySubtitleTiming(delayMs: Long, srcFps: Double, dstFps: Double) {
         viewModelScope.launch(Dispatchers.Default) {
             _primaryExternalSub.value?.let { cur ->
-                val p = RustMediaUtils.parseSubtitle(cur.rawBytes, cur.format, delayMs, srcFps, dstFps)
-                _primaryExternalSub.value = cur.copy(cues = p.cues)
-                sessionManager.updateExternalSubCues(p.cues)
+                val p = runCatching { RustMediaUtils.parseSubtitle(cur.rawBytes, cur.format, delayMs, srcFps, dstFps) }.getOrNull()
+                if (p != null) {
+                    _primaryExternalSub.value = cur.copy(cues = p.cues)
+                    sessionManager.updateExternalSubCues(p.cues)
+                }
             }
             _secondaryExternalSub.value?.let { cur ->
-                val p = RustMediaUtils.parseSubtitle(cur.rawBytes, cur.format, delayMs, srcFps, dstFps)
-                _secondaryExternalSub.value = cur.copy(cues = p.cues)
+                val p = runCatching { RustMediaUtils.parseSubtitle(cur.rawBytes, cur.format, delayMs, srcFps, dstFps) }.getOrNull()
+                if (p != null) {
+                    _secondaryExternalSub.value = cur.copy(cues = p.cues)
+                }
             }
         }
     }

@@ -30,6 +30,13 @@ class NativeModelsTest {
         assertEquals(12, AutotuneKey.entries.size)
         assertEquals(5, AutotuneScale.entries.size)
         assertFalse(DspSettings(autotuneStrengthPercent = 65).isFlatBypass)
+        // Phase 1.2: AudioDelayMath sign & clamping checks
+        assertEquals(5_000L, AudioDelayMath.clampDelayMs(9_999L))
+        assertEquals(-5_000L, AudioDelayMath.clampDelayMs(-9_999L))
+        assertEquals(1_500_000L, AudioDelayMath.shiftClockPositionUs(1_000_000L, 500_000L, Long.MIN_VALUE))
+        assertEquals(500_000L, AudioDelayMath.shiftClockPositionUs(1_000_000L, -500_000L, Long.MIN_VALUE))
+        assertEquals(0L, AudioDelayMath.shiftClockPositionUs(200_000L, -500_000L, Long.MIN_VALUE))
+        assertEquals(Long.MIN_VALUE, AudioDelayMath.shiftClockPositionUs(Long.MIN_VALUE, 500_000L, Long.MIN_VALUE))
     }
 
     @Test

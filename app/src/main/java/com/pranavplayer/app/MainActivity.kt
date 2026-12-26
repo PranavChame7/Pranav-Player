@@ -21,6 +21,7 @@ import com.pranavplayer.app.core.ui.motion.LocalPranavMotionConfig
 import com.pranavplayer.app.core.ui.motion.PranavMotion
 import com.pranavplayer.app.core.ui.motion.PranavMotionConfig
 import com.pranavplayer.app.core.ui.theme.PranavPlayerTheme
+import com.pranavplayer.app.navigation.ExternalPlayRequest
 import com.pranavplayer.app.navigation.PranavAppRoot
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -31,7 +32,7 @@ class MainActivity : FragmentActivity() {
     @Inject
     lateinit var preferencesRepository: UserPreferencesRepository
 
-    private val externalPlayRequest = mutableStateOf<Triple<String, String, Boolean>?>(null)
+    private val externalPlayRequest = mutableStateOf<ExternalPlayRequest?>(null)
     private val resumePopupRequest = mutableStateOf<Bundle?>(null)
     private val shortcutAction = mutableStateOf<String?>(null)
 
@@ -99,7 +100,7 @@ class MainActivity : FragmentActivity() {
                 val title = intent.getStringExtra(Intent.EXTRA_TITLE)
                     ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
                     ?: uri.toString()
-                externalPlayRequest.value = Triple(uri.toString(), title, intent.type?.startsWith("audio/") == true)
+                externalPlayRequest.value = ExternalPlayRequest(uri = uri.toString(), title = title, isAudio = intent.type?.startsWith("audio/") == true)
             }
         }
     }

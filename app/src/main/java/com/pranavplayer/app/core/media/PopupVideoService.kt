@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -27,13 +28,18 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
 import com.pranavplayer.app.MainActivity
+import com.pranavplayer.app.core.datastore.UserPreferencesRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlin.math.abs
@@ -54,6 +60,9 @@ class PopupVideoService : Service() {
 
     @Inject
     lateinit var sessionManager: SharedVideoSessionManager
+
+    @Inject
+    lateinit var preferencesRepository: UserPreferencesRepository
 
     private lateinit var windowManager: WindowManager
     private var rootContainer: FrameLayout? = null
@@ -82,7 +91,7 @@ class PopupVideoService : Service() {
             val active = cues.firstOrNull { pos in it.startMs..it.endMs }?.text
             extSubTextView?.apply {
                 text = active.orEmpty()
-                visibility = if (active.isNullOrBlank()) View.GONE else View.VISIBLE
+                visibility = if (isMinimizedToEdge || active.isNullOrBlank()) View.GONE else View.VISIBLE
             }
             handler.postDelayed(this, 250L)
         }
@@ -108,13 +117,20 @@ class PopupVideoService : Service() {
         }
 
         override fun onCues(cueGroup: CueGroup) {
-            subtitleView?.setCues(cueGroup.cues)
+            subtitleView?.setCues(if (isMinimizedToEdge) emptyList() else cueGroup.cues)
+            subtitleView?.visibility = if (isMinimizedToEdge) View.GONE else View.VISIBLE
         }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android 12–16 rule: ALWAYS enter foreground immediately after startForegroundService() to avoid ForegroundServiceDidNotStartInTimeException
+        runCatching {
+            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildForegroundNotification(), fgType)
+        }
+
         when (intent?.action) {
             ACTION_CLOSE -> {
                 sessionManager.forceReleaseAll()
@@ -128,14 +144,13 @@ class PopupVideoService : Service() {
         }
 
         val player = sessionManager.currentPlayer
-        if (player == null) {
+        if (player == null || !Settings.canDrawOverlays(this)) {
+            sessionManager.setPopupActive(false)
             stopSelf()
             return START_NOT_STICKY
         }
 
-        startForeground(NOTIFICATION_ID, buildForegroundNotification())
         sessionManager.setPopupActive(true)
-
         if (rootContainer == null) {
             attachFloatingWindow(player)
         }
@@ -144,10 +159,16 @@ class PopupVideoService : Service() {
 
     private fun attachFloatingWindow(player: Player) {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val vs = player.videoSize
+        if (vs.width > 0 && vs.height > 0) {
+            aspectRatio = (vs.width.toFloat() / vs.height.toFloat()).coerceIn(0.45f, 2.5f)
+        }
         val dm = resources.displayMetrics
-        val initWidth = dp(260).coerceAtMost((dm.widthPixels * 0.85f).roundToInt())
+        val prefWidthDp = runCatching { runBlocking { preferencesRepository.preferencesFlow.first().popupWidthDp } }.getOrDefault(260).coerceIn(180, 380)
+        val defaultW = if (aspectRatio < 0.9f) dp((prefWidthDp * 0.72f).roundToInt().coerceAtLeast(160)) else dp(prefWidthDp)
+        val initWidth = defaultW.coerceAtMost((dm.widthPixels * 0.85f).roundToInt())
         savedWidthPx = initWidth
-        val initHeight = (initWidth / aspectRatio).roundToInt()
+        val initHeight = (initWidth / aspectRatio).roundToInt().coerceIn(dp(110), (dm.heightPixels * 0.65f).roundToInt())
 
         val params = WindowManager.LayoutParams(
             initWidth,
@@ -268,8 +289,12 @@ class PopupVideoService : Service() {
         playPauseBtn = ppBtn
         centerRow.addView(ppBtn)
         centerRow.addView(makeIconButton(android.R.drawable.ic_media_ff, "+10s") {
-            val dur = player.duration.coerceAtLeast(Long.MAX_VALUE)
-            player.seekTo((player.currentPosition + 10_000L).coerceAtMost(dur))
+            val safeDur = com.pranavplayer.app.feature.player.PlayerSeekMath.resolveSafeDuration(
+                player.duration,
+                sessionManager.activeMeta.value?.fallbackDurationMs ?: 0L,
+            )
+            val rawTarget = player.currentPosition.coerceAtLeast(0L) + 10_000L
+            player.seekTo(if (safeDur > 0L) rawTarget.coerceAtMost(safeDur) else rawTarget)
             scheduleHudHide()
         })
         centerRow.addView(makeIconButton(android.R.drawable.ic_media_next, "Next") {
@@ -382,7 +407,15 @@ class PopupVideoService : Service() {
         }
 
         player.addListener(playerListener)
-        windowManager.addView(root, params)
+        val added = runCatching { windowManager.addView(root, params) }.isSuccess
+        if (!added) {
+            player.removeListener(playerListener)
+            rootContainer = null
+            surfaceView = null
+            sessionManager.setPopupActive(false)
+            stopSelf()
+            return
+        }
         scheduleHudHide()
         handler.post(subTickerRunnable)
     }
@@ -425,6 +458,7 @@ class PopupVideoService : Service() {
         savedWidthPx = lp.width
         surfaceView?.visibility = View.GONE
         hudOverlay?.visibility = View.GONE
+        subtitleView?.visibility = View.GONE
         extSubTextView?.visibility = View.GONE
         edgePillView?.visibility = View.VISIBLE
         lp.width = dp(44)
@@ -439,6 +473,7 @@ class PopupVideoService : Service() {
         isMinimizedToEdge = false
         edgePillView?.visibility = View.GONE
         surfaceView?.visibility = View.VISIBLE
+        subtitleView?.visibility = View.VISIBLE
         lp.width = savedWidthPx.coerceAtLeast(dp(240))
         lp.height = (lp.width / aspectRatio).roundToInt()
         val dm = resources.displayMetrics
@@ -448,6 +483,7 @@ class PopupVideoService : Service() {
     }
 
     private fun expandBackToFullscreen() {
+        if (isMuted) { sessionManager.currentPlayer?.volume = 1f; isMuted = false }
         val meta = sessionManager.activeMeta.value
         sessionManager.setPopupActive(false)
         // Detach popup surface cleanly BEFORE launching fullscreen so SurfaceView rebinds without BufferQueue error
@@ -485,7 +521,7 @@ class PopupVideoService : Service() {
             setColorFilter(Color.WHITE)
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             setOnClickListener { onClick() }
         }
 
@@ -528,6 +564,7 @@ class PopupVideoService : Service() {
         rootContainer?.let { runCatching { windowManager.removeView(it) } }
         rootContainer = null
         surfaceView = null
+        sessionManager.setPopupActive(false)
         super.onDestroy()
     }
 

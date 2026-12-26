@@ -1,8 +1,18 @@
 package com.pranavplayer.app.core.media
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import androidx.core.content.ContextCompat
 import com.pranavplayer.app.core.datastore.AspectRatioMode
 import com.pranavplayer.app.core.datastore.DecoderMode
 import com.pranavplayer.core.nativebridge.DspSettings
@@ -13,9 +23,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,9 +48,6 @@ data class VlcPlaybackSnapshot(
     val errorMessage: String? = null,
 )
 
-/**
- * Pure mapping helper (JVM unit-testable) for LibVLC aspect scales and start-time options.
- */
 object VlcEngineMapper {
     fun aspectScaleName(mode: AspectRatioMode): String = when (mode) {
         AspectRatioMode.FIT -> "SURFACE_BEST_FIT"
@@ -56,23 +63,79 @@ object VlcEngineMapper {
 }
 
 /**
- * Native C/C++ LibVLC 3.7.6 Video Engine Manager:
- * - Selectable alternative to Media3 + Rust for instant C-level MKV/AVI/TS demuxing & seeking.
- * - Strict zero-leak lifecycle: closes ParcelFileDescriptor, detaches VLCVideoLayout views,
- *   and coordinates strict mutual exclusion with Music & Media3 via RuntimeEngineCoordinator.
- * - Supports native 0–200% volume, 10-band EQ, bidirectional audio/subtitle delay, speed,
- *   embedded/external subtitle tracks, and HW/SW decoder selection.
+ * Native C/C++ LibVLC 3.7.6 Video Engine Manager (v7.0):
+ * - Proper Android AudioFocusRequest handling (pauses on calls/other apps, ducks on notifications,
+ *   resumes only after transient interruptions) + ACTION_AUDIO_BECOMING_NOISY headphone unplug pause.
+ * - Disables VLC sidecar subtitle auto-loading (`--no-sub-autodetect-file`) so Compose overlay is the single renderer.
+ * - Deadlock-free Main-Looper event dispatch guarded by `sessionGeneration`.
  */
 @Singleton
 class VlcNativeSessionManager @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val engineCoordinator: RuntimeEngineCoordinator,
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val sessionGeneration = AtomicLong(0L)
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
     private var libVlc: LibVLC? = null
     private var mediaPlayer: MediaPlayer? = null
     private var activePfd: ParcelFileDescriptor? = null
     private var attachedLayout: VLCVideoLayout? = null
     private var pendingSeekMs: Long = -1L
+    private var currentAspectMode: AspectRatioMode = AspectRatioMode.FIT
+    private var desiredVolumePercent: Int = 100
+    private var hasAudioFocus: Boolean = false
+    private var resumeAfterFocusGain: Boolean = false
+    private var noisyReceiverRegistered: Boolean = false
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val mp = mediaPlayer ?: return@OnAudioFocusChangeListener
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                resumeAfterFocusGain = false
+                hasAudioFocus = false
+                runCatching { if (mp.isPlaying) mp.pause() }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                resumeAfterFocusGain = runCatching { mp.isPlaying }.getOrDefault(false)
+                if (resumeAfterFocusGain) runCatching { mp.pause() }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                val duckVol = (desiredVolumePercent * 0.25f).toInt().coerceIn(10, 50)
+                runCatching { mp.volume = duckVol }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasAudioFocus = true
+                runCatching { mp.volume = desiredVolumePercent }
+                if (resumeAfterFocusGain) {
+                    resumeAfterFocusGain = false
+                    runCatching { mp.play() }
+                }
+            }
+        }
+    }
+
+    private val focusRequest: AudioFocusRequest? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener(focusChangeListener, mainHandler)
+            .build()
+    } else null
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                resumeAfterFocusGain = false
+                pause()
+            }
+        }
+    }
 
     private val _snapshot = MutableStateFlow(VlcPlaybackSnapshot())
     val snapshot: StateFlow<VlcPlaybackSnapshot> = _snapshot.asStateFlow()
@@ -81,6 +144,48 @@ class VlcNativeSessionManager @Inject constructor(
 
     init {
         engineCoordinator.registerVideoTeardown { release() }
+    }
+
+    private fun requestFocusAndNoisyReceiver(): Boolean {
+        if (!noisyReceiverRegistered) {
+            runCatching {
+                ContextCompat.registerReceiver(
+                    appContext,
+                    noisyReceiver,
+                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                noisyReceiverRegistered = true
+            }
+        }
+        if (hasAudioFocus) return true
+        val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+            audioManager.requestAudioFocus(focusRequest)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+        }
+        hasAudioFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        return hasAudioFocus
+    }
+
+    private fun abandonFocusAndNoisyReceiver() {
+        resumeAfterFocusGain = false
+        if (hasAudioFocus) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                    audioManager.abandonAudioFocusRequest(focusRequest)
+                } else {
+                    @Suppress("DEPRECATION")
+                    audioManager.abandonAudioFocus(focusChangeListener)
+                }
+            }
+            hasAudioFocus = false
+        }
+        if (noisyReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(noisyReceiver) }
+            noisyReceiverRegistered = false
+        }
     }
 
     fun start(
@@ -95,15 +200,19 @@ class VlcNativeSessionManager @Inject constructor(
         aspectRatioMode: AspectRatioMode,
     ) {
         engineCoordinator.activateVideoEngine()
-        releaseInternal(markIdle = false)
+        val existingLayout = attachedLayout
+        releaseInternal(markIdle = false, clearLayoutRef = false)
+        attachedLayout = existingLayout
+        currentAspectMode = aspectRatioMode
+        desiredVolumePercent = dspSettings.boostPercent.coerceIn(100, 200)
+        val gen = sessionGeneration.incrementAndGet()
 
         val args = arrayListOf(
-            "--no-drop-late-frames",
-            "--no-skip-frames",
             "--file-caching=600",
             "--avcodec-fast",
             "--aout=android_audiotrack",
             "--audio-time-stretch",
+            "--no-sub-autodetect-file", // Phase 2.6: Compose overlay is the single renderer for external text subtitles
         )
         val vlc = runCatching { LibVLC(appContext, args) }.getOrNull()
         if (vlc == null) {
@@ -122,51 +231,17 @@ class VlcNativeSessionManager @Inject constructor(
         _snapshot.value = VlcPlaybackSnapshot(isPlaying = false, isBuffering = true, positionMs = resumeMs.coerceAtLeast(0L))
 
         mp.setEventListener { event ->
-            when (event.type) {
-                MediaPlayer.Event.Opening,
-                MediaPlayer.Event.Buffering -> {
-                    val buf = event.buffering
-                    _snapshot.value = _snapshot.value.copy(isBuffering = buf < 99f, errorMessage = null)
-                }
-                MediaPlayer.Event.Playing -> {
-                    if (pendingSeekMs > 2_000L && mp.time < pendingSeekMs - 3_000L) {
-                        val target = pendingSeekMs
-                        pendingSeekMs = -1L
-                        runCatching { mp.time = target }
-                    } else {
-                        pendingSeekMs = -1L
-                    }
-                    refreshTracksAndMetrics(mp, isPlaying = true, isBuffering = false, ended = false)
-                }
-                MediaPlayer.Event.Paused -> {
-                    refreshTracksAndMetrics(mp, isPlaying = false, isBuffering = false, ended = false)
-                }
-                MediaPlayer.Event.TimeChanged -> {
-                    val t = event.timeChanged.coerceAtLeast(0L)
-                    val len = mp.length.coerceAtLeast(_snapshot.value.durationMs)
-                    _snapshot.value = _snapshot.value.copy(positionMs = t, durationMs = len, isBuffering = false)
-                }
-                MediaPlayer.Event.LengthChanged -> {
-                    val len = event.lengthChanged.coerceAtLeast(0L)
-                    _snapshot.value = _snapshot.value.copy(durationMs = len)
-                }
-                MediaPlayer.Event.ESAdded,
-                MediaPlayer.Event.ESSelected,
-                MediaPlayer.Event.Vout -> {
-                    refreshTracksAndMetrics(mp, isPlaying = mp.isPlaying, isBuffering = false, ended = false)
-                }
-                MediaPlayer.Event.EndReached -> {
-                    _snapshot.value = _snapshot.value.copy(isPlaying = false, isBuffering = false, ended = true)
-                }
-                MediaPlayer.Event.EncounteredError -> {
-                    _snapshot.value = _snapshot.value.copy(
-                        isPlaying = false,
-                        isBuffering = false,
-                        errorMessage = "LibVLC could not decode this file",
-                    )
-                }
+            val evType = event.type
+            val evBuffering = event.buffering
+            val evTime = event.timeChanged
+            val evLength = event.lengthChanged
+            mainHandler.post {
+                if (sessionGeneration.get() != gen || mediaPlayer !== mp) return@post
+                handleEventOnMain(mp, evType, evBuffering, evTime, evLength)
             }
         }
+
+        attachViewsIfReady()
 
         val media = createMedia(vlc, mediaUri, absolutePath)
         if (media == null) {
@@ -181,16 +256,76 @@ class VlcNativeSessionManager @Inject constructor(
         mp.media = media
         media.release()
 
-        attachedLayout?.let { layout ->
-            runCatching { mp.attachViews(layout, null, /* subtitles = */ true, /* textureView = */ true) }
-        }
         applyAspectRatio(aspectRatioMode)
         setPlaybackSpeed(playbackSpeed)
         setAudioDelayMs(audioDelayMs)
         setSubtitleDelayMs(subtitleDelayMs)
         applyDspEqualizer(dspSettings)
 
-        mp.play()
+        if (requestFocusAndNoisyReceiver()) {
+            mp.play()
+        } else {
+            _snapshot.value = _snapshot.value.copy(isPlaying = false, isBuffering = false)
+        }
+        attachedLayout?.post {
+            if (sessionGeneration.get() == gen && mediaPlayer === mp) {
+                attachViewsIfReady()
+            }
+        }
+    }
+
+    private fun handleEventOnMain(
+        mp: MediaPlayer,
+        evType: Int,
+        evBuffering: Float,
+        evTime: Long,
+        evLength: Long,
+    ) {
+        when (evType) {
+            MediaPlayer.Event.Opening,
+            MediaPlayer.Event.Buffering -> {
+                _snapshot.value = _snapshot.value.copy(isBuffering = evBuffering < 99f, errorMessage = null)
+            }
+            MediaPlayer.Event.Playing -> {
+                val curTime = runCatching { mp.time }.getOrDefault(0L)
+                if (pendingSeekMs > 2_000L && curTime < pendingSeekMs - 3_000L) {
+                    val target = pendingSeekMs
+                    pendingSeekMs = -1L
+                    runCatching { mp.time = target }
+                } else {
+                    pendingSeekMs = -1L
+                }
+                refreshTracksAndMetrics(mp, isPlaying = true, isBuffering = false, ended = false)
+            }
+            MediaPlayer.Event.Paused -> {
+                refreshTracksAndMetrics(mp, isPlaying = false, isBuffering = false, ended = false)
+            }
+            MediaPlayer.Event.TimeChanged -> {
+                val t = evTime.coerceAtLeast(0L)
+                val len = runCatching { mp.length }.getOrDefault(0L).coerceAtLeast(_snapshot.value.durationMs)
+                _snapshot.value = _snapshot.value.copy(positionMs = t, durationMs = len, isBuffering = false)
+            }
+            MediaPlayer.Event.LengthChanged -> {
+                val len = evLength.coerceAtLeast(0L)
+                _snapshot.value = _snapshot.value.copy(durationMs = len)
+            }
+            MediaPlayer.Event.ESAdded,
+            MediaPlayer.Event.ESSelected,
+            MediaPlayer.Event.Vout -> {
+                val playing = runCatching { mp.isPlaying }.getOrDefault(_snapshot.value.isPlaying)
+                refreshTracksAndMetrics(mp, isPlaying = playing, isBuffering = false, ended = false)
+            }
+            MediaPlayer.Event.EndReached -> {
+                _snapshot.value = _snapshot.value.copy(isPlaying = false, isBuffering = false, ended = true)
+            }
+            MediaPlayer.Event.EncounteredError -> {
+                _snapshot.value = _snapshot.value.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    errorMessage = "LibVLC could not decode this file",
+                )
+            }
+        }
     }
 
     private fun createMedia(vlc: LibVLC, mediaUri: String, absolutePath: String?): Media? {
@@ -211,13 +346,24 @@ class VlcNativeSessionManager @Inject constructor(
         return runCatching { Media(vlc, parsed) }.getOrNull()
     }
 
+    private fun attachViewsIfReady() {
+        val mp = mediaPlayer ?: return
+        val layout = attachedLayout ?: return
+        runCatching {
+            if (!mp.vlcVout.areViewsAttached()) {
+                mp.attachViews(layout, null, /* subtitles = */ true, /* textureView = */ false)
+                applyAspectRatio(currentAspectMode)
+            }
+        }
+    }
+
     fun attachVideoLayout(layout: VLCVideoLayout) {
         if (attachedLayout === layout && mediaPlayer?.vlcVout?.areViewsAttached() == true) return
-        detachVideoLayout()
-        attachedLayout = layout
-        mediaPlayer?.let { mp ->
-            runCatching { mp.attachViews(layout, null, /* subtitles = */ true, /* textureView = */ true) }
+        if (attachedLayout != null && attachedLayout !== layout) {
+            mediaPlayer?.let { mp -> runCatching { if (mp.vlcVout.areViewsAttached()) mp.detachViews() } }
         }
+        attachedLayout = layout
+        attachViewsIfReady()
     }
 
     fun detachVideoLayout(layout: VLCVideoLayout? = null) {
@@ -228,12 +374,27 @@ class VlcNativeSessionManager @Inject constructor(
         attachedLayout = null
     }
 
-    fun play() { runCatching { mediaPlayer?.play() } }
-    fun pause() { runCatching { mediaPlayer?.pause() } }
+    fun play() {
+        if (requestFocusAndNoisyReceiver()) {
+            runCatching { mediaPlayer?.play() }
+        }
+    }
+
+    fun pause() {
+        resumeAfterFocusGain = false
+        runCatching { mediaPlayer?.pause() }
+    }
 
     fun togglePlayPause() {
         val mp = mediaPlayer ?: return
-        runCatching { if (mp.isPlaying) mp.pause() else mp.play() }
+        runCatching {
+            if (mp.isPlaying) {
+                resumeAfterFocusGain = false
+                mp.pause()
+            } else if (requestFocusAndNoisyReceiver()) {
+                mp.play()
+            }
+        }
     }
 
     fun seekTo(targetMs: Long) {
@@ -246,22 +407,13 @@ class VlcNativeSessionManager @Inject constructor(
     fun currentPositionMs(): Long = runCatching { mediaPlayer?.time?.coerceAtLeast(0L) }.getOrNull() ?: _snapshot.value.positionMs
     fun currentDurationMs(): Long = runCatching { mediaPlayer?.length?.coerceAtLeast(0L) }.getOrNull() ?: _snapshot.value.durationMs
 
-    fun setPlaybackSpeed(speed: Float) {
-        runCatching { mediaPlayer?.rate = speed.coerceIn(0.25f, 4.0f) }
-    }
-
-    /** Native LibVLC software volume in [0..200] percent. */
+    fun setPlaybackSpeed(speed: Float) { runCatching { mediaPlayer?.rate = speed.coerceIn(0.25f, 4.0f) } }
     fun setVolumePercent(percent: Int) {
-        runCatching { mediaPlayer?.volume = percent.coerceIn(0, 200) }
+        desiredVolumePercent = percent.coerceIn(0, 200)
+        runCatching { mediaPlayer?.volume = desiredVolumePercent }
     }
-
-    fun setAudioDelayMs(delayMs: Long) {
-        runCatching { mediaPlayer?.audioDelay = delayMs.coerceIn(-5_000L, 5_000L) * 1_000L }
-    }
-
-    fun setSubtitleDelayMs(delayMs: Long) {
-        runCatching { mediaPlayer?.spuDelay = delayMs.coerceIn(-10_000L, 10_000L) * 1_000L }
-    }
+    fun setAudioDelayMs(delayMs: Long) { runCatching { mediaPlayer?.audioDelay = delayMs.coerceIn(-5_000L, 5_000L) * 1_000L } }
+    fun setSubtitleDelayMs(delayMs: Long) { runCatching { mediaPlayer?.spuDelay = delayMs.coerceIn(-10_000L, 10_000L) * 1_000L } }
 
     fun selectAudioTrack(trackId: Int) {
         val mp = mediaPlayer ?: return
@@ -279,11 +431,8 @@ class VlcNativeSessionManager @Inject constructor(
         }
     }
 
-    fun addExternalSubtitle(uri: Uri) {
-        runCatching { mediaPlayer?.addSlave(IMedia.Slave.Type.Subtitle, uri, true) }
-    }
-
     fun applyAspectRatio(mode: AspectRatioMode) {
+        currentAspectMode = mode
         val mp = mediaPlayer ?: return
         val scaleType = when (mode) {
             AspectRatioMode.FIT -> MediaPlayer.ScaleType.SURFACE_BEST_FIT
@@ -298,8 +447,9 @@ class VlcNativeSessionManager @Inject constructor(
 
     fun applyDspEqualizer(dsp: DspSettings) {
         val mp = mediaPlayer ?: return
+        desiredVolumePercent = dsp.boostPercent.coerceIn(100, 200)
         runCatching {
-            mp.volume = dsp.boostPercent.coerceIn(100, 200)
+            mp.volume = desiredVolumePercent
             if (dsp.isFlatBypass) {
                 mp.setEqualizer(null)
             } else {
@@ -350,16 +500,20 @@ class VlcNativeSessionManager @Inject constructor(
     }
 
     fun release() {
-        releaseInternal(markIdle = true)
+        releaseInternal(markIdle = true, clearLayoutRef = true)
     }
 
-    private fun releaseInternal(markIdle: Boolean) {
-        detachVideoLayout()
+    private fun releaseInternal(markIdle: Boolean, clearLayoutRef: Boolean) {
+        sessionGeneration.incrementAndGet()
+        mainHandler.removeCallbacksAndMessages(null)
+        abandonFocusAndNoisyReceiver()
         mediaPlayer?.let { mp ->
             runCatching { mp.setEventListener(null) }
+            runCatching { if (mp.vlcVout.areViewsAttached()) mp.detachViews() }
             runCatching { mp.stop() }
             runCatching { mp.release() }
         }
+        if (clearLayoutRef) attachedLayout = null
         mediaPlayer = null
         libVlc?.let { vlc -> runCatching { vlc.release() } }
         libVlc = null

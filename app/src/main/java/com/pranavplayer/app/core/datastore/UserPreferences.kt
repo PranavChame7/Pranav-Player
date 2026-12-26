@@ -166,6 +166,7 @@ data class UserPreferences(
     val fftVisualizerMode: FftVisualizerMode = FftVisualizerMode.OFF,
     val lastBackupAt: Long = 0L,
     val monthlyBackupReminder: Boolean = true,
+    val experimentalFeaturesEnabled: Boolean = false,
 
     val folderViewMode: FolderViewMode = FolderViewMode.FLAT,
     val musicFolderViewMode: FolderViewMode = FolderViewMode.FLAT,
@@ -179,6 +180,8 @@ data class UserPreferences(
 
     val vaultPinHash: String = "",
     val vaultPinSalt: String = "",
+    val vaultFailedAttempts: Int = 0,
+    val vaultLockoutUntilMs: Long = 0L,
     val vaultBiometricEnabled: Boolean = true,
     val vaultStealthMode: Boolean = false,
     val vaultSecretGesture: VaultSecretGesture = VaultSecretGesture.LONG_PRESS_HEADER,
@@ -215,7 +218,7 @@ data class UserPreferences(
 
     val junkAudioMinDurationSec: Int = 30,
     val musicCrossfadeSeconds: Int = 0,
-    val musicAutoplaySimilar: Boolean = true,
+    val musicAutoplaySimilar: Boolean = false,
 ) {
     val hasVaultPin: Boolean get() = vaultPinHash.isNotBlank() && vaultPinSalt.isNotBlank()
     fun sortForFolder(folderPath: String): SortSpec = perFolderSortOverrides[folderPath] ?: videoSort

@@ -35,8 +35,11 @@ fun Modifier.liquidAuroraShader(
     val motion = LocalPranavMotionConfig.current
     val useAgsl = enabled && motion.shadersEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val shader = remember { RuntimeShader(LIQUID_AURORA_AGSL) }
+    val agslShader = remember(useAgsl) {
+        if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { RuntimeShader(LIQUID_AURORA_AGSL) }.getOrNull() else null
+    }
+    if (agslShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val shader = agslShader
         val brush = remember(shader) { ShaderBrush(shader) }
         this.drawWithCache {
             onDrawBehind {
@@ -98,8 +101,11 @@ fun Modifier.prismaticBorderShader(
     if (!enabled) return@composed this
 
     val useAgsl = motion.shadersEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val shader = remember { RuntimeShader(PRISMATIC_BORDER_AGSL) }
+    val agslShader = remember(useAgsl) {
+        if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { RuntimeShader(PRISMATIC_BORDER_AGSL) }.getOrNull() else null
+    }
+    if (agslShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val shader = agslShader
         val brush = remember(shader) { ShaderBrush(shader) }
         this.drawWithCache {
             val strokePx = borderWidth.toPx().coerceAtLeast(1f)
@@ -148,8 +154,11 @@ fun Modifier.shockwaveRippleShader(
     val motion = LocalPranavMotionConfig.current
     val useAgsl = enabled && motion.shadersEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-    if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val shader = remember { RuntimeShader(SHOCKWAVE_RIPPLE_AGSL) }
+    val agslShader = remember(useAgsl) {
+        if (useAgsl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) runCatching { RuntimeShader(SHOCKWAVE_RIPPLE_AGSL) }.getOrNull() else null
+    }
+    if (agslShader != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val shader = agslShader
         val brush = remember(shader) { ShaderBrush(shader) }
         this.drawWithCache {
             onDrawWithContent {

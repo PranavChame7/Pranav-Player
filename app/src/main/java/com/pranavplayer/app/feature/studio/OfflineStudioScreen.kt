@@ -1,6 +1,9 @@
 package com.pranavplayer.app.feature.studio
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.provider.MediaStore
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
@@ -145,15 +148,15 @@ class OfflineStudioViewModel @Inject constructor(
 
     fun extractAudioFromVideo(sourceUri: Uri, baseName: String) {
         if (_uiState.value.isBusy) return
-        val outDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "PranavPlayer")
-        if (!hasEnoughFreeSpace(outDir, 32L * 1024L * 1024L)) {
+        val tmpDir = File(context.cacheDir, "studio_tmp").apply { mkdirs() }
+        if (!hasEnoughFreeSpace(tmpDir, 32L * 1024L * 1024L)) {
             _uiState.value = _uiState.value.copy(statusMessage = "Not enough free storage space for audio export.")
             return
         }
-        outDir.mkdirs()
         val safeName = baseName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(48).ifBlank { "audio_extract" }
-        val outFile = File(outDir, "${safeName}_${System.currentTimeMillis()}.m4a")
-        activeOutputFile = outFile
+        val fileName = "${safeName}_${System.currentTimeMillis()}.m4a"
+        val tempFile = File(tmpDir, fileName)
+        activeOutputFile = tempFile
 
         val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(sourceUri))
             .setRemoveVideo(true)
@@ -162,9 +165,10 @@ class OfflineStudioViewModel @Inject constructor(
         runTransformer(
             label = "Extracting M4A Audio…",
             editedItem = editedItem,
-            outFile = outFile,
+            tempFile = tempFile,
+            finalDisplayName = fileName,
+            isVideoExport = false,
             audioMimeType = MimeTypes.AUDIO_AAC,
-            successMessage = "Saved audio to Music/PranavPlayer/${outFile.name}",
         )
     }
 
@@ -174,15 +178,15 @@ class OfflineStudioViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(statusMessage = "Select a trim window longer than 0.5 seconds.")
             return
         }
-        val outDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "PranavPlayer")
-        if (!hasEnoughFreeSpace(outDir, 64L * 1024L * 1024L)) {
+        val tmpDir = File(context.cacheDir, "studio_tmp").apply { mkdirs() }
+        if (!hasEnoughFreeSpace(tmpDir, 64L * 1024L * 1024L)) {
             _uiState.value = _uiState.value.copy(statusMessage = "Not enough free storage space for video clip.")
             return
         }
-        outDir.mkdirs()
         val safeName = baseName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(48).ifBlank { "clip" }
-        val outFile = File(outDir, "${safeName}_trim_${System.currentTimeMillis()}.mp4")
-        activeOutputFile = outFile
+        val fileName = "${safeName}_trim_${System.currentTimeMillis()}.mp4"
+        val tempFile = File(tmpDir, fileName)
+        activeOutputFile = tempFile
 
         val clippedItem = MediaItem.Builder()
             .setUri(sourceUri)
@@ -198,18 +202,59 @@ class OfflineStudioViewModel @Inject constructor(
         runTransformer(
             label = "Trimming Video Clip…",
             editedItem = editedItem,
-            outFile = outFile,
+            tempFile = tempFile,
+            finalDisplayName = fileName,
+            isVideoExport = true,
             audioMimeType = null,
-            successMessage = "Saved clip to Movies/PranavPlayer/${outFile.name}",
         )
+    }
+
+    private suspend fun publishExportToMediaStore(tempFile: File, displayName: String, isVideo: Boolean): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val mime = if (isVideo) "video/mp4" else "audio/mp4"
+            val relDir = if (isVideo) "${Environment.DIRECTORY_MOVIES}/PranavPlayer" else "${Environment.DIRECTORY_MUSIC}/PranavPlayer"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val collection = if (isVideo) {
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                } else {
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$relDir/")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val destUri = context.contentResolver.insert(collection, values)
+                    ?: error("Could not create destination in $relDir")
+                try {
+                    context.contentResolver.openOutputStream(destUri)?.use { out ->
+                        tempFile.inputStream().use { inp -> inp.copyTo(out, 64 * 1024) }
+                    } ?: error("Could not open destination stream")
+                    context.contentResolver.update(destUri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                } catch (t: Throwable) {
+                    runCatching { context.contentResolver.delete(destUri, null, null) }
+                    throw t
+                }
+            } else {
+                val baseDir = Environment.getExternalStoragePublicDirectory(if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC)
+                val outDir = File(baseDir, "PranavPlayer").apply { mkdirs() }
+                val destFile = File(outDir, displayName)
+                tempFile.inputStream().use { inp -> destFile.outputStream().use { out -> inp.copyTo(out, 64 * 1024) } }
+                MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf(mime), null)
+            }
+            tempFile.delete()
+            "$relDir/$displayName"
+        }
     }
 
     private fun runTransformer(
         label: String,
         editedItem: EditedMediaItem,
-        outFile: File,
+        tempFile: File,
+        finalDisplayName: String,
+        isVideoExport: Boolean,
         audioMimeType: String?,
-        successMessage: String,
     ) {
         _uiState.value = _uiState.value.copy(isBusy = true, activeJobLabel = label, progressFraction = 0.05f)
         val builder = Transformer.Builder(context)
@@ -217,19 +262,25 @@ class OfflineStudioViewModel @Inject constructor(
         val transformer = builder
             .addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), null, null)
                     activeTransformer = null
                     activeOutputFile = null
-                    _uiState.value = _uiState.value.copy(
-                        isBusy = false,
-                        activeJobLabel = "",
-                        progressFraction = 1f,
-                        statusMessage = successMessage,
-                    )
+                    viewModelScope.launch {
+                        val pub = publishExportToMediaStore(tempFile, finalDisplayName, isVideoExport)
+                        tempFile.delete()
+                        _uiState.value = _uiState.value.copy(
+                            isBusy = false,
+                            activeJobLabel = "",
+                            progressFraction = if (pub.isSuccess) 1f else 0f,
+                            statusMessage = pub.fold(
+                                onSuccess = { "Saved to $it" },
+                                onFailure = { "Export save failed: ${it.message}" },
+                            ),
+                        )
+                    }
                 }
 
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    outFile.delete()
+                    tempFile.delete()
                     activeTransformer = null
                     activeOutputFile = null
                     _uiState.value = _uiState.value.copy(
@@ -243,7 +294,7 @@ class OfflineStudioViewModel @Inject constructor(
             .build()
 
         activeTransformer = transformer
-        transformer.start(editedItem, outFile.absolutePath)
+        transformer.start(editedItem, tempFile.absolutePath)
 
         viewModelScope.launch {
             val holder = ProgressHolder()

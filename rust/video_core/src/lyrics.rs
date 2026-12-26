@@ -84,7 +84,8 @@ pub fn parse_lrc_str(content: &str) -> ParsedLyrics {
 
     if !synced_lines.is_empty() {
         for l in &mut synced_lines {
-            l.timestamp_ms = l.timestamp_ms.saturating_add(offset_ms).max(0);
+            // LRC spec: positive [offset:+N] displays lyrics earlier (subtract offset from timestamp)
+            l.timestamp_ms = l.timestamp_ms.saturating_sub(offset_ms).max(0);
         }
         synced_lines.sort_by_key(|l| l.timestamp_ms);
         ParsedLyrics { title, artist, album, offset_ms, is_synced: true, lines: synced_lines }
@@ -104,6 +105,6 @@ mod tests {
         let parsed = parse_lrc_str(lrc);
         assert!(parsed.is_synced);
         assert_eq!(parsed.lines.len(), 3);
-        assert_eq!(parsed.lines[0].timestamp_ms, 10_750);
+        assert_eq!(parsed.lines[0].timestamp_ms, 10_250);
     }
 }

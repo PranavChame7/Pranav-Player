@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -439,7 +441,7 @@ fun SettingsScreen(
                     )
                     Text("Smart Junk-Audio Filter: Hide clips < ${prefs.junkAudioMinDurationSec}s", style = TabularLabelSmall)
                     Slider(value = prefs.junkAudioMinDurationSec.toFloat(), onValueChange = { viewModel.setJunkAudioSec(it.toInt()) }, valueRange = 0f..120f)
-                    Text("Crossfade Duration: ${if (prefs.musicCrossfadeSeconds == 0) "Off (Gapless)" else "${prefs.musicCrossfadeSeconds}s"}", style = TabularLabelSmall)
+                    Text("Fade-In / Fade-Out Transition: ${if (prefs.musicCrossfadeSeconds == 0) "Off (Gapless)" else "${prefs.musicCrossfadeSeconds}s"}", style = TabularLabelSmall)
                     Slider(value = prefs.musicCrossfadeSeconds.toFloat(), onValueChange = { viewModel.setCrossfadeSec(it.toInt()) }, valueRange = 0f..12f)
                 }
             }
@@ -465,9 +467,11 @@ fun SettingsScreen(
                     SettingsActionRow(Icons.Rounded.AutoFixHigh, "Offline Media Studio", "Extract M4A audio, trim clips, find duplicates & M3U import/export", onOpenStudio)
                     SettingsActionRow(Icons.Rounded.TouchApp, "Interactive Gesture & Shortcuts Guide", "Live cheat sheet matched to your current settings", onOpenGestureGuide)
                     SettingsActionRow(Icons.Rounded.Backup, "1-Tap Quick Backup", if (prefs.lastBackupAt > 0L) "Last backed up: ${((System.currentTimeMillis() - prefs.lastBackupAt) / 86_400_000L).coerceAtLeast(0L)} day(s) ago" else "Save Watch Log, playlists & settings to Documents/PranavPlayer/", viewModel::quickBackup)
-                    SettingsActionRow(Icons.Rounded.Restore, "Export / Restore Backup File", "Pick a .pranavbackup file (never includes Vault media)", { restoreBackupPicker.launch(arrayOf("*/*")) })
+                    SettingsActionRow(Icons.Rounded.Backup, "Export Backup File…", "Save a .pranavbackup file to any folder or cloud drive", { exportBackupPicker.launch("PranavPlayer_v6_Backup.pranavbackup") })
+                    SettingsActionRow(Icons.Rounded.Restore, "Restore Backup File…", "Import Watch Log, playlists, EQ & AutoTune (never includes Vault media)", { restoreBackupPicker.launch(arrayOf("*/*")) })
                     ToggleRow("Monthly Backup Reminder", "Remind when last backup is older than 30 days", prefs.monthlyBackupReminder, viewModel::setMonthlyBackupReminder)
-                    SettingsActionRow(Icons.Rounded.Refresh, "Reset All Settings to Defaults", "Restore recommended v5.3 settings (preserves Vault PIN & watch history)", viewModel::resetToDefaults)
+                    ToggleRow("Experimental Features (AutoTune, 3D, Studio)", "Show AutoTune Studio, Ultra 3D shaders & Offline Media Studio", prefs.experimentalFeaturesEnabled, viewModel::setExperimentalFeatures)
+                    SettingsActionRow(Icons.Rounded.Refresh, "Reset All Settings to Defaults", "Restore recommended v8.0 settings (preserves Vault PIN & watch history)", viewModel::resetToDefaults)
                     SettingsActionRow(Icons.Rounded.Memory, "Rust Native Core & Offline Self-Test", "Verify DSP, FFT, Subtitle Matcher, LRC, M3U, Hasher & 0-Internet Lock", onOpenDiagnostics)
                     HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
                     Row(
@@ -488,7 +492,7 @@ fun SettingsScreen(
                     }
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Engine", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Media3 ${MediaLibraryInfo.VERSION} + NextLib + Rust", style = TabularLabelSmall)
+                        Text("Media3 ${MediaLibraryInfo.VERSION} + libVLC 3.7.6 + Rust", style = TabularLabelSmall)
                     }
                 }
             }
@@ -497,7 +501,7 @@ fun SettingsScreen(
 
     if (showHiddenSheet) {
         ModalBottomSheet(onDismissRequest = { showHiddenSheet = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Hidden Folders", style = MaterialTheme.typography.titleLarge)
                 if (state.hiddenFolders.isEmpty()) Text("No hidden folders.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else state.hiddenFolders.forEach { f ->

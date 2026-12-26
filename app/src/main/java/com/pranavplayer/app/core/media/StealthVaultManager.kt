@@ -36,9 +36,14 @@ class StealthVaultManager @Inject constructor(
         runCatching {
             val ext = video.displayName.substringAfterLast('.', "mp4")
             val dest = File(vaultDir, "v_${UUID.randomUUID()}.$ext")
-            context.contentResolver.openInputStream(video.uri)?.use { inp ->
-                dest.outputStream().use { out -> inp.copyTo(out, 64 * 1024) }
-            } ?: error("Cannot read video stream for vault transfer.")
+            try {
+                context.contentResolver.openInputStream(video.uri)?.use { inp ->
+                    dest.outputStream().use { out -> inp.copyTo(out, 64 * 1024) }
+                } ?: error("Cannot read video stream for vault transfer.")
+            } catch (t: Throwable) {
+                runCatching { dest.delete() }
+                throw t
+            }
             val entity = VaultItemEntity(
                 mediaType = "VIDEO",
                 originalUri = video.uri.toString(),
@@ -59,9 +64,14 @@ class StealthVaultManager @Inject constructor(
         runCatching {
             val ext = track.displayName.substringAfterLast('.', "mp3")
             val dest = File(vaultDir, "a_${UUID.randomUUID()}.$ext")
-            context.contentResolver.openInputStream(track.uri)?.use { inp ->
-                dest.outputStream().use { out -> inp.copyTo(out, 64 * 1024) }
-            } ?: error("Cannot read audio stream for vault transfer.")
+            try {
+                context.contentResolver.openInputStream(track.uri)?.use { inp ->
+                    dest.outputStream().use { out -> inp.copyTo(out, 64 * 1024) }
+                } ?: error("Cannot read audio stream for vault transfer.")
+            } catch (t: Throwable) {
+                runCatching { dest.delete() }
+                throw t
+            }
             val entity = VaultItemEntity(
                 mediaType = "AUDIO",
                 originalUri = track.uri.toString(),
@@ -84,19 +94,8 @@ class StealthVaultManager @Inject constructor(
             require(src.exists()) { "Vault file missing on disk." }
             val isVideo = entity.mediaType == "VIDEO"
             val defaultDir = if (isVideo) "${Environment.DIRECTORY_MOVIES}/PranavPlayer/" else "${Environment.DIRECTORY_MUSIC}/PranavPlayer/"
-            val relPath = entity.originalRelativePath
-                .takeIf { it.isNotBlank() && it != "Root" }
-                ?.let { if (it.endsWith("/")) it else "$it/" }
-                ?: defaultDir
+            val relPath = sanitizeScopedRelativePath(entity.originalRelativePath, isVideo, defaultDir)
 
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, entity.originalDisplayName)
-                put(MediaStore.MediaColumns.MIME_TYPE, guessMime(entity.originalDisplayName, isVideo))
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-            }
             val collection = if (isVideo) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
@@ -105,10 +104,28 @@ class StealthVaultManager @Inject constructor(
                 else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
             }
 
-            val inserted = context.contentResolver.insert(collection, values) ?: error("Failed to restore MediaStore item.")
-            context.contentResolver.openOutputStream(inserted)?.use { out ->
-                src.inputStream().use { inp -> inp.copyTo(out, 64 * 1024) }
-            } ?: error("Failed to write restored file.")
+            fun makeValues(path: String) = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, entity.originalDisplayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, guessMime(entity.originalDisplayName, isVideo))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, path)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+            }
+
+            // Try sanitized original folder first; automatically fall back to Movies/PranavPlayer/ or Music/PranavPlayer/ if OEM Scoped Storage rejects it
+            val inserted = runCatching { context.contentResolver.insert(collection, makeValues(relPath)) }.getOrNull()
+                ?: context.contentResolver.insert(collection, makeValues(defaultDir))
+                ?: error("Failed to restore MediaStore item.")
+
+            try {
+                context.contentResolver.openOutputStream(inserted)?.use { out ->
+                    src.inputStream().use { inp -> inp.copyTo(out, 64 * 1024) }
+                } ?: error("Failed to write restored file.")
+            } catch (t: Throwable) {
+                runCatching { context.contentResolver.delete(inserted, null, null) }
+                throw t
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 context.contentResolver.update(inserted, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
@@ -133,6 +150,25 @@ class StealthVaultManager @Inject constructor(
 
     fun uriForVaultItem(entity: VaultItemEntity): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(entity.vaultFilePath))
+
+    private fun sanitizeScopedRelativePath(raw: String, isVideo: Boolean, fallback: String): String {
+        val cleaned = raw
+            .replace(Regex("^/storage/emulated/\d+/"), "")
+            .trim()
+            .trimStart('/')
+        if (cleaned.isBlank() || cleaned.equals("Root", ignoreCase = true)) return fallback
+        val topDir = cleaned.substringBefore('/')
+        val allowed = if (isVideo) {
+            setOf(Environment.DIRECTORY_MOVIES, Environment.DIRECTORY_DCIM, Environment.DIRECTORY_DOWNLOADS)
+        } else {
+            setOf(Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_DOWNLOADS, Environment.DIRECTORY_PODCASTS, Environment.DIRECTORY_AUDIOBOOKS)
+        }
+        return if (allowed.any { it.equals(topDir, ignoreCase = true) }) {
+            if (cleaned.endsWith("/")) cleaned else "$cleaned/"
+        } else {
+            fallback
+        }
+    }
 
     private fun guessMime(name: String, isVideo: Boolean): String = when (name.substringAfterLast('.', "").lowercase()) {
         "mkv" -> "video/x-matroska"

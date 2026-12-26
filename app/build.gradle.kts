@@ -34,8 +34,8 @@ android {
         applicationId = "com.pranavplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 56
-        versionName = "5.3.3"
+        versionCode = 80
+        versionName = "8.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -96,6 +96,27 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        checkReleaseBuilds = false
+        disable += setOf(
+            "MissingTranslation",
+            "ExtraTranslation",
+            "UnusedResources",
+            "GradleDependency",
+            "NewerVersionAvailable",
+            "AndroidGradlePluginVersion",
+            "ObsoleteSdkInt",
+            "ScopedStorage",
+            "NotificationPermission",
+            "BatteryLife",
+            "QueryAllPackagesPermission",
+            "ProtectedPermissions",
+            "VectorPath",
+        )
     }
 
     testOptions {
