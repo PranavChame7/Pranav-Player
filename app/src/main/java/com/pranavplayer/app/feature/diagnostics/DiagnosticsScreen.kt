@@ -76,6 +76,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 data class DiagnosticUiState(
     val isRunning: Boolean = true,
     val abi: String = Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),

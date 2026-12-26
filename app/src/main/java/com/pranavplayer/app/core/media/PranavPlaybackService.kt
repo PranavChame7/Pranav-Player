@@ -27,6 +27,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -299,7 +300,7 @@ class PranavPlaybackService : MediaSessionService() {
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
                     COMMAND_RESTORE_AND_PLAY -> {
-                        val p = exoPlayer ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_UNKNOWN))
+                        val p = exoPlayer ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_UNKNOWN))
                         if (p.mediaItemCount > 0) {
                             if (p.isPlaying) p.pause() else p.play()
                             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -307,7 +308,7 @@ class PranavPlaybackService : MediaSessionService() {
                         return CallbackToFutureAdapter.getFuture { completer ->
                             serviceScope.launch {
                                 val restored = restoreQueueOntoPlayer(p, autoPlay = true)
-                                completer.set(SessionResult(if (restored) SessionResult.RESULT_SUCCESS else SessionResult.RESULT_ERROR_BAD_VALUE))
+                                completer.set(SessionResult(if (restored) SessionResult.RESULT_SUCCESS else SessionError.ERROR_BAD_VALUE))
                             }
                             "RestoreAndPlay"
                         }
