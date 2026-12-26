@@ -153,7 +153,7 @@ class StealthVaultManager @Inject constructor(
 
     private fun sanitizeScopedRelativePath(raw: String, isVideo: Boolean, fallback: String): String {
         val cleaned = raw
-            .replace(Regex("^/storage/emulated/\d+/"), "")
+            .replace(Regex("^/storage/emulated/\\d+/"), "")
             .trim()
             .trimStart('/')
         if (cleaned.isBlank() || cleaned.equals("Root", ignoreCase = true)) return fallback

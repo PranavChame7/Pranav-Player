@@ -179,6 +179,7 @@ class SettingsViewModel @Inject constructor(
     fun setGyroParallax(v: Boolean) = viewModelScope.launch { prefsRepo.setGyroParallaxEnabled(v) }
     fun setFftVisualizerMode(m: FftVisualizerMode) = viewModelScope.launch { prefsRepo.setFftVisualizerMode(m) }
     fun setMonthlyBackupReminder(v: Boolean) = viewModelScope.launch { prefsRepo.setMonthlyBackupReminder(v) }
+    fun setExperimentalFeatures(v: Boolean) = viewModelScope.launch { prefsRepo.setExperimentalFeaturesEnabled(v) }
 
     fun resetToDefaults() = viewModelScope.launch {
         prefsRepo.resetPlaybackAndUiToDefaults()

@@ -74,6 +74,12 @@ sealed interface LibraryEvent {
 }
 
 @Immutable
+data class MediaInfoDialogState(
+    val isLoading: Boolean = false,
+    val info: DetailedMediaInfo? = null,
+)
+
+@Immutable
 data class LibraryUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -204,7 +210,7 @@ object LibrarySorter {
         return seriesVideos
             .groupBy { (it.showName ?: it.cleanTitle).trim().lowercase() }
             .values
-            .map { rawEps ->
+            .mapNotNull { rawEps ->
                 val sorted = rawEps.sortedWith(
                     compareBy<VideoItem>({ it.season ?: 1 }, { it.episode ?: Int.MAX_VALUE }, { it.displayName.lowercase() })
                 )

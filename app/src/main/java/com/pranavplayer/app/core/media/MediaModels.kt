@@ -133,6 +133,7 @@ data class MusicTrack(
     val isFavorite: Boolean = false,
     val isVaultItem: Boolean = false,
     val customThumbnailPath: String? = null,
+    val volumeName: String = "external_primary",
 ) {
     val qualityBadge: String
         get() {

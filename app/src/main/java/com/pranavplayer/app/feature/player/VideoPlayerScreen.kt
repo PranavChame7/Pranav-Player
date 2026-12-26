@@ -330,7 +330,8 @@ fun VideoPlayerScreen(
             ContextCompat.startForegroundService(context, Intent(context, PopupVideoService::class.java).setAction(PopupVideoService.ACTION_START))
             onBack()
         } else {
-            enterPipMode(activity, videoWidth, videoHeight, engineIsPlayingNow(), hasNextVideo && onPlayNextVideo != null)
+            val currentlyPlaying = if (isVlcEngine) vlcSnap.isPlaying else (viewModel.sessionManager.currentPlayer?.isPlaying == true)
+            enterPipMode(activity, videoWidth, videoHeight, currentlyPlaying, hasNextVideo && onPlayNextVideo != null)
             hudText = "Overlay declined · Using PiP"
         }
     }

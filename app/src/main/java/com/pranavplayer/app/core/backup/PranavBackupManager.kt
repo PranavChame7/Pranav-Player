@@ -336,7 +336,7 @@ class PranavBackupManager @Inject constructor(
                     AudioTagOverrideEntity(t.mediaKey, t.title, t.artist, t.album, t.year, t.trackNumber, t.genre)
                 )
             }
-            prefsRepo.setBluetoothAudioDelayMs(payload.bluetoothAudioDelayMs)
+            prefsRepo.setBluetoothDelayMs(payload.bluetoothAudioDelayMs)
             runCatching { prefsRepo.setVideoPlaybackEngine(VideoPlaybackEngine.valueOf(payload.videoPlaybackEngine)) }
             val atKey = runCatching { AutotuneKey.valueOf(payload.autotuneKey) }.getOrDefault(AutotuneKey.C)
             val atScale = runCatching { AutotuneScale.valueOf(payload.autotuneScale) }.getOrDefault(AutotuneScale.CHROMATIC)

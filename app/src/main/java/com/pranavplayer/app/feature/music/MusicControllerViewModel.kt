@@ -4,7 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.ImageDecoder
 import android.os.Bundle
-import androidx.media3.exoplayer.MetadataRetriever
+import androidx.media3.inspector.MetadataRetriever
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.session.SessionCommand
@@ -790,7 +790,7 @@ class MusicControllerViewModel @Inject constructor(
     }
 
     private fun extractEmbeddedLyrics(uri: Uri): String? = runCatching {
-        val trackGroups = MetadataRetriever.retrieveMetadata(context, MediaItem.fromUri(uri)).get()
+        val trackGroups = MetadataRetriever.Builder(context, MediaItem.fromUri(uri)).build().use { it.retrieveTrackGroups().get() }
         for (g in 0 until trackGroups.length) {
             val group = trackGroups.get(g)
             for (t in 0 until group.length) {
