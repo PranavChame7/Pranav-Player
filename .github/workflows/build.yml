@@ -204,7 +204,7 @@ jobs:
             fi
           done
 
-      - name: HARD GATE 2 — Strict 16 KB ELF (ALL 64-bit .so in APKs: Rust + NextLib + LibVLC) & Zip Alignment Proof
+      - name: "HARD GATE 2 — Strict 16 KB ELF (ALL 64-bit .so in APKs: Rust + NextLib + LibVLC) & Zip Alignment Proof"
         run: |
           python3 - <<'PY'
           import glob, subprocess, sys, os, tempfile, zipfile
