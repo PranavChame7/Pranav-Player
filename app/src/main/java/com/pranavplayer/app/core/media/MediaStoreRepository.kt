@@ -344,7 +344,12 @@ class MediaStoreRepository @Inject constructor(
             val dotIdx = originalDisplayName.lastIndexOf('.')
             if (dotIdx <= 0 || dotIdx == originalDisplayName.lastIndex) return trimmed
             val ext = originalDisplayName.substring(dotIdx + 1)
-            return if (trimmed.endsWith(".$ext", ignoreCase = true)) trimmed else "$trimmed.$ext"
+            val stem = if (trimmed.endsWith(".$ext", ignoreCase = true)) {
+                trimmed.substring(0, trimmed.length - ext.length - 1)
+            } else {
+                trimmed
+            }
+            return "$stem.$ext"
         }
     }
 }
