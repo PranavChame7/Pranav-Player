@@ -96,7 +96,7 @@ class MediaStoreRepository @Inject constructor(
                     val displayName = c.getString(nameCol).orEmpty().ifBlank { "Video_$id" }
                     val absPath = if (dataCol >= 0) c.getString(dataCol) else null
                     val rawRel = if (relCol >= 0) c.getString(relCol) else null
-                    val volName = if (volCol >= 0) c.getString(volCol).orEmpty().ifBlank { MediaStore.VOLUME_EXTERNAL_PRIMARY } else "external_primary"
+                    val volName = if (volCol >= 0) c.getString(volCol).orEmpty().ifBlank { "external_primary" } else "external_primary"
                     val folderPath = normalizeFolderPath(rawRel, absPath, c.getString(bNameCol), volName)
                     val folderName = c.getString(bNameCol)?.takeIf { it.isNotBlank() }
                         ?: folderPath.trimEnd('/').substringAfterLast('/').ifBlank { "Internal Storage" }
@@ -206,7 +206,7 @@ class MediaStoreRepository @Inject constructor(
 
                     val absPath = if (dataCol >= 0) c.getString(dataCol) else null
                     val rawRel = if (relCol >= 0) c.getString(relCol) else null
-                    val volName = if (volCol >= 0) c.getString(volCol).orEmpty().ifBlank { MediaStore.VOLUME_EXTERNAL_PRIMARY } else "external_primary"
+                    val volName = if (volCol >= 0) c.getString(volCol).orEmpty().ifBlank { "external_primary" } else "external_primary"
                     val folderPath = normalizeFolderPath(rawRel, absPath, "Music", volName)
                     // Smart Junk-Audio filter: skip WhatsApp voice notes / call recordings / system alarms when filter active
                     if (minDurationSec > 0 && isJunkAudioPath(folderPath)) continue

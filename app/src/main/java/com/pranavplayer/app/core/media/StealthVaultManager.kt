@@ -161,7 +161,8 @@ class StealthVaultManager @Inject constructor(
         val allowed = if (isVideo) {
             setOf(Environment.DIRECTORY_MOVIES, Environment.DIRECTORY_DCIM, Environment.DIRECTORY_DOWNLOADS)
         } else {
-            setOf(Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_DOWNLOADS, Environment.DIRECTORY_PODCASTS, Environment.DIRECTORY_AUDIOBOOKS)
+            val audiobooksDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Environment.DIRECTORY_AUDIOBOOKS else "Audiobooks"
+            setOf(Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_DOWNLOADS, Environment.DIRECTORY_PODCASTS, audiobooksDir)
         }
         return if (allowed.any { it.equals(topDir, ignoreCase = true) }) {
             if (cleaned.endsWith("/")) cleaned else "$cleaned/"

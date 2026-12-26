@@ -129,7 +129,10 @@ jobs:
       - name: Gate 3 — Kotlin & Native Bridge JVM Unit Tests + Android Lint
         run: |
           gradle testDebugUnitTest -PskipRustBuild=true --no-daemon
-          gradle :app:lintDebug -PskipRustBuild=true --no-daemon
+          if ! gradle :app:lintDebug -PskipRustBuild=true --no-daemon; then
+            cat app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || cat app/build/reports/lint-results-debug.txt || true
+            exit 1
+          fi
 
       - name: Gate 4a — Decode Release Keystore (Safe Debug-Signing Fallback on Default Runs)
         id: signing
