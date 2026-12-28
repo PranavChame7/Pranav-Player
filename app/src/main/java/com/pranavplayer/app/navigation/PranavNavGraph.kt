@@ -155,6 +155,14 @@ import com.pranavplayer.app.feature.settings.SettingsScreen
 import com.pranavplayer.app.feature.studio.OfflineStudioScreen
 import com.pranavplayer.app.feature.vault.StealthVaultScreen
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.pranavplayer.app.core.ui.components.FloatingGlassNavigationBar
+import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 
 /** Phase 4 Navigation: Four bottom items (Videos, Music, Playlists, More). */
 enum class MainDestination(val label: String, val labelRes: Int, val icon: ImageVector) {
@@ -530,7 +538,27 @@ fun PranavAppRoot(
                 }
             }
 
-            BoxWithConstraints(Modifier.fillMaxSize()) {
+            val extColors = LocalPranavColors.current
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            Brush.radialGradient(
+                                colors = listOf(extColors.accentCyan.copy(alpha = 0.13f), Color.Transparent),
+                                center = Offset(size.width * 0.16f, 0f),
+                                radius = size.width * 0.85f,
+                            )
+                        )
+                        drawRect(
+                            Brush.radialGradient(
+                                colors = listOf(extColors.accentViolet.copy(alpha = 0.10f), Color.Transparent),
+                                center = Offset(size.width * 0.88f, size.height * 0.10f),
+                                radius = size.width * 0.72f,
+                            )
+                        )
+                    }
+            ) {
                 val useNavigationRail = maxWidth >= 600.dp
 
                 Row(Modifier.fillMaxSize()) {
@@ -550,7 +578,7 @@ fun PranavAppRoot(
 
                     Scaffold(
                         modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(scrollBehavior.nestedScrollConnection),
-                        containerColor = MaterialTheme.colorScheme.background,
+                        containerColor = Color.Transparent,
                         snackbarHost = { SnackbarHost(snackbar) },
                         topBar = {
                             if (libraryState.isSelectionMode && destination == MainDestination.VIDEOS) {
@@ -582,6 +610,9 @@ fun PranavAppRoot(
                                     },
                                     actions = {
                                         if (destination == MainDestination.VIDEOS) {
+                                            IconButton(onClick = { navController.navigate(Routes.WATCH_LOG) }) {
+                                                Icon(Icons.Rounded.History, contentDescription = "Watch Log")
+                                            }
                                             IconButton(onClick = {
                                                 searchOpen = !searchOpen
                                                 if (searchOpen && videoSubTab == VideoSubTab.FOLDERS) videoSubTab = VideoSubTab.ALL_VIDEOS
@@ -604,10 +635,13 @@ fun PranavAppRoot(
                                                 Icon(icon, "Switch grid or list view")
                                             }
                                         }
+                                        IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) {
+                                            Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                                        }
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(
-                                        containerColor = MaterialTheme.colorScheme.background,
-                                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        containerColor = Color.Transparent,
+                                        scrolledContainerColor = extColors.glassElevatedFill,
                                     ),
                                 )
                             }
@@ -622,17 +656,13 @@ fun PranavAppRoot(
                                     onSkipPrev = musicViewModel::skipPrevious,
                                 )
                                 if (!useNavigationRail) {
-                                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                                        MainDestination.entries.forEach { dest ->
-                                            val lbl = stringResource(dest.labelRes)
-                                            NavigationBarItem(
-                                                selected = destination == dest,
-                                                onClick = { destination = dest },
-                                                icon = { Icon(dest.icon, lbl) },
-                                                label = { Text(lbl, maxLines = 1) },
-                                            )
-                                        }
-                                    }
+                                    FloatingGlassNavigationBar(
+                                        items = MainDestination.entries,
+                                        selectedItem = destination,
+                                        labelOf = { stringResource(it.labelRes) },
+                                        iconOf = { it.icon },
+                                        onSelect = { destination = it },
+                                    )
                                 }
                             }
                         },

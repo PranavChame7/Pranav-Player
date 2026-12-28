@@ -69,7 +69,7 @@ class UserPreferencesRepository @Inject constructor(
             UserPreferences(
                 themeMode = enumOr(p[K.THEME], ThemeMode.DEEP_OBSIDIAN),
                 dynamicColor = p[K.DYNAMIC_COLOR] ?: false,
-                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.CINEMA_AMBER),
+                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.AURORA_EMBER),
                 visualEffectsMode = enumOr(p[K.VISUAL_EFFECTS], VisualEffectsMode.BALANCED),
                 gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: false,
                 fillAroundCutout = p[K.FILL_CUTOUT] ?: true,

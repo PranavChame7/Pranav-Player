@@ -78,6 +78,8 @@ import com.pranavplayer.app.core.ui.components.VideoHomeLoadingSkeleton
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
+import androidx.compose.material.icons.rounded.Folder
+import com.pranavplayer.app.core.ui.components.LiquidSegmentedPill
 
 enum class VideoSubTab(val label: String, val labelRes: Int) {
     FOLDERS("Folders", R.string.tab_folders),
@@ -229,20 +231,17 @@ fun VideoHomeScreen(
             }
         }
 
-        // Two-tab bar: Folders | All Videos
-        PrimaryTabRow(
-            selectedTabIndex = activeSubTab.ordinal,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.primary,
-        ) {
-            VideoSubTab.entries.forEach { tab ->
-                Tab(
-                    selected = activeSubTab == tab,
-                    onClick = { onSelectSubTab(tab) },
-                    text = { Text(stringResource(tab.labelRes), maxLines = 1) },
-                )
-            }
-        }
+        // Expressive iPhone Liquid Glass Segmented Pill: Folders | All Videos
+        val foldersLabel = stringResource(VideoSubTab.FOLDERS.labelRes)
+        val allVideosLabel = stringResource(VideoSubTab.ALL_VIDEOS.labelRes)
+        LiquidSegmentedPill(
+            items = VideoSubTab.entries,
+            selectedItem = activeSubTab,
+            labelOf = { if (it == VideoSubTab.FOLDERS) foldersLabel else allVideosLabel },
+            iconOf = { if (it == VideoSubTab.FOLDERS) Icons.Rounded.Folder else Icons.Rounded.VideoLibrary },
+            onSelect = onSelectSubTab,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
             val gridColumns = when {

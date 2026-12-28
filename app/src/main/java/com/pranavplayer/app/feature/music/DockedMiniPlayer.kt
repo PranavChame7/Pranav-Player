@@ -51,6 +51,11 @@ import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
+import com.pranavplayer.app.core.ui.motion.pressTilt3D
+import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
+import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
+import com.pranavplayer.app.core.ui.theme.LocalPranavTokens
 
 /**
  * Docked Mini-Player staying above the bottom navigation across all main destinations.
@@ -76,19 +81,31 @@ fun DockedMiniPlayer(
     )
     val expandFraction = (-animatedDragY / 140f).coerceIn(0f, 1f)
     val progress = if (state.durationMs > 0L) (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val colors = LocalPranavColors.current
+    val tokens = LocalPranavTokens.current
+    val borderTime by rememberShaderTimeSeconds(active = state.isPlaying, speed = 0.85f)
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .graphicsLayer {
                 translationY = animatedDragY
                 val liftScale = 1f + 0.025f * expandFraction
                 scaleX = liftScale
                 scaleY = liftScale
             }
-            .pressCardScale()
+            .pressTilt3D(maxTiltDeg = 4f, pressedScale = 0.98f)
             .clip(PranavShapes.Card)
+            .prismaticBorderShader(
+                cornerRadius = 18.dp,
+                borderWidth = 1.3.dp,
+                timeProvider = { borderTime },
+                cyanColor = colors.accentCyan,
+                violetColor = colors.accentViolet,
+                enabled = state.isPlaying,
+            )
+            .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
             .clickable(onClick = onExpand)
             .semantics { contentDescription = "Now playing ${track.title} by ${track.artist}. Tap or swipe up to expand." }
             .pointerInput(track.mediaKey) {
@@ -112,13 +129,13 @@ fun DockedMiniPlayer(
                 )
             },
         shape = PranavShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
-        shadowElevation = 4.dp,
+        color = colors.glassElevatedFill,
+        border = BorderStroke(1.dp, colors.glassHighlightBorder),
+        shadowElevation = 10.dp,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.fillMaxWidth().height(2.5.dp).background(LocalPranavColors.current.progressTrack)) {
-                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            Box(Modifier.fillMaxWidth().height(2.8.dp).background(colors.progressTrack)) {
+                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(colors.accentGradient))
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AlbumArtwork(track.albumArtUri, track.title, Modifier.size(44.dp).clip(PranavShapes.Thumbnail), customImagePath = track.customThumbnailPath)

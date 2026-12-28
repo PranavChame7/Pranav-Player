@@ -84,6 +84,12 @@ import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
+import androidx.compose.ui.graphics.Brush
+import com.pranavplayer.app.core.ui.motion.coverflow3D
+import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
+import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
+import com.pranavplayer.app.core.ui.theme.LocalPranavTokens
 
 /**
  * Phase 4 Home Hero: Large Continue Watching 16:9 card (title, time left, prominent Resume button)
@@ -103,6 +109,8 @@ fun ContinueWatchingCarousel(
     val heroTitle = hero.effectiveTitle(cleanTitleMode)
     val heroRemaining = FormatUtils.formatRemaining(hero.durationMs, hero.positionMs)
     val colors = LocalPranavColors.current
+    val tokens = LocalPranavTokens.current
+    val heroShaderTime by rememberShaderTimeSeconds(active = true, speed = 0.75f)
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -114,56 +122,75 @@ fun ContinueWatchingCarousel(
             Text(stringResource(R.string.in_progress_count, items.size), style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        // Large 16:9 Continue Watching Hero Card
+        // Large 16:9 Liquid Glass Continue Watching Hero Card with Prismatic Border & Aurora Progress
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .pressTilt3D(maxTiltDeg = 3.5f)
+                .pressTilt3D(maxTiltDeg = 6f)
                 .clip(PranavShapes.Card)
+                .prismaticBorderShader(
+                    cornerRadius = 18.dp,
+                    borderWidth = 1.4.dp,
+                    timeProvider = { heroShaderTime },
+                    cyanColor = colors.accentCyan,
+                    violetColor = colors.accentViolet,
+                    enabled = true,
+                )
+                .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
                 .clickable { onResume(hero) }
                 .semantics { contentDescription = "Resume $heroTitle, $heroRemaining" },
             shape = PranavShapes.Card,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, colors.hairlineBorder),
+            color = colors.glassCardFill,
+            border = BorderStroke(1.dp, colors.glassHighlightBorder),
+            shadowElevation = 10.dp,
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 ) {
                     MediaThumbnail(hero.uri, heroTitle, Modifier.fillMaxSize(), customImagePath = hero.customThumbnailPath, videoDurationMs = hero.durationMs)
                     Box(
                         modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.62f))
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .size(36.dp)
+                            .padding(10.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.65f))
+                            .background(Color.Black.copy(alpha = 0.58f))
                             .clickable { onDismiss(hero) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Close, "Dismiss $heroTitle from Continue Watching", tint = Color.White, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Close, "Dismiss $heroTitle from Continue Watching", tint = Color.White, modifier = Modifier.size(17.dp))
                     }
                     hero.resolutionBadge?.let { qual ->
                         MetadataPill(
                             text = qual,
-                            containerColor = Color.Black.copy(alpha = 0.76f),
-                            contentColor = MaterialTheme.colorScheme.primary,
+                            containerColor = Color.Black.copy(alpha = 0.68f),
+                            contentColor = colors.accentCyan,
                             modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
                         )
                     }
                     MetadataPill(
                         text = heroRemaining,
-                        containerColor = Color.Black.copy(alpha = 0.78f),
+                        containerColor = Color.Black.copy(alpha = 0.72f),
                         contentColor = Color.White,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 10.dp, vertical = 10.dp),
                     )
                     Box(Modifier.fillMaxWidth().height(3.5.dp).align(Alignment.BottomCenter).background(colors.progressTrack)) {
-                        Box(Modifier.fillMaxWidth(hero.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                        Box(Modifier.fillMaxWidth(hero.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(colors.accentGradient))
                     }
                 }
                 Row(
@@ -175,7 +202,7 @@ fun ContinueWatchingCarousel(
                         Text(
                             text = heroTitle,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -187,14 +214,23 @@ fun ContinueWatchingCarousel(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Button(
+                    Surface(
                         onClick = { onResume(hero) },
-                        shape = PranavShapes.Card,
+                        shape = PranavShapes.Pill,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, colors.glassHighlightBorder),
                         modifier = Modifier.heightIn(min = PranavSpace.MinTouchTarget),
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Resume", maxLines = 1)
+                        Row(
+                            modifier = Modifier
+                                .background(colors.accentGradient)
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text("Resume", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -213,8 +249,9 @@ fun ContinueWatchingCarousel(
                     val title = video.effectiveTitle(cleanTitleMode)
                     Column(
                         modifier = Modifier
-                            .width(216.dp)
-                            .pressTilt3D(maxTiltDeg = 3.5f)
+                            .width(232.dp)
+                            .coverflow3D(rowState, video.mediaKey, maxRotationY = 10f)
+                            .pressTilt3D(maxTiltDeg = 6f)
                             .clip(PranavShapes.Card)
                             .clickable { onResume(video) }
                             .semantics { contentDescription = "Resume $title, ${FormatUtils.formatRemaining(video.durationMs, video.positionMs)}" },
@@ -224,7 +261,7 @@ fun ContinueWatchingCarousel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f)
-                                .clip(PranavShapes.Thumbnail)
+                                .clip(PranavShapes.Card)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         ) {
                             MediaThumbnail(video.uri, title, Modifier.fillMaxSize(), customImagePath = video.customThumbnailPath, videoDurationMs = video.durationMs)
@@ -234,7 +271,7 @@ fun ContinueWatchingCarousel(
                                     .padding(6.dp)
                                     .size(30.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.65f))
+                                    .background(Color.Black.copy(alpha = 0.62f))
                                     .clickable { onDismiss(video) },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -242,12 +279,12 @@ fun ContinueWatchingCarousel(
                             }
                             MetadataPill(
                                 text = FormatUtils.formatRemaining(video.durationMs, video.positionMs),
-                                containerColor = Color.Black.copy(alpha = 0.78f),
+                                containerColor = Color.Black.copy(alpha = 0.74f),
                                 contentColor = Color.White,
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 6.dp, vertical = 7.dp),
                             )
                             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter).background(colors.progressTrack)) {
-                                Box(Modifier.fillMaxWidth(video.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                                Box(Modifier.fillMaxWidth(video.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(colors.accentGradient))
                             }
                         }
                         Text(
@@ -305,14 +342,17 @@ fun NewDownloadsCarousel(
                 val title = video.effectiveTitle(cleanTitleMode)
                 Surface(
                     modifier = Modifier
-                        .width(220.dp)
-                        .pressTilt3D(maxTiltDeg = 4f)
+                        .width(226.dp)
+                        .coverflow3D(rowState, "dl_${video.mediaKey}", maxRotationY = 9f)
+                        .pressTilt3D(maxTiltDeg = 6f)
                         .clip(PranavShapes.Card)
+                        .liquidGlassSheen(cornerRadius = 18.dp, isLight = LocalPranavTokens.current.isLightTheme)
                         .clickable { onPlay(video) }
                         .semantics { contentDescription = "Play $title, ${FormatUtils.formatFileSize(video.sizeBytes)}" },
                     shape = PranavShapes.Card,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, colors.hairlineBorder),
+                    color = colors.glassCardFill,
+                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                    shadowElevation = 6.dp,
                 ) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(
@@ -410,12 +450,14 @@ fun FolderCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .pressCardScale()
+            .pressTilt3D(maxTiltDeg = 3.5f)
             .clip(PranavShapes.Card)
+            .liquidGlassSheen(cornerRadius = 18.dp, isLight = LocalPranavTokens.current.isLightTheme)
             .clickable(onClick = onClick),
         shape = PranavShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, colors.hairlineBorder),
+        color = colors.glassCardFill,
+        border = BorderStroke(1.dp, colors.glassHighlightBorder),
+        shadowElevation = 4.dp,
     ) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             FolderCollageThumbnail(folder.previewUris, Modifier.size(width = 88.dp, height = 64.dp), customImagePath = folder.customThumbnailPath)
@@ -469,8 +511,9 @@ fun DetailedVideoRow(
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() },
             ),
         shape = PranavShapes.Card,
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else LocalPranavColors.current.glassCardFill,
+        border = if (isSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
+        shadowElevation = 3.dp,
     ) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selectionMode) {
@@ -514,8 +557,8 @@ fun CompactVideoRow(
             onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() },
         ),
         shape = PranavShapes.Card,
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else LocalPranavColors.current.glassCardFill,
+        border = if (isSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (selectionMode) {
@@ -555,8 +598,9 @@ fun GridVideoCard(
                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() },
             ),
         shape = PranavShapes.Card,
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else LocalPranavColors.current.glassCardFill,
+        border = if (isSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
+        shadowElevation = 4.dp,
     ) {
         Column(Modifier.padding(8.dp)) {
             VideoThumbnailBox(video = video, modifier = Modifier.fillMaxWidth(), showBadges = true, isSelected = isSelected)
@@ -580,10 +624,16 @@ fun SeriesCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable(onClick = onOpenSeries),
+        modifier = modifier
+            .fillMaxWidth()
+            .pressTilt3D(maxTiltDeg = 4f)
+            .clip(PranavShapes.Card)
+            .liquidGlassSheen(cornerRadius = 18.dp, isLight = LocalPranavTokens.current.isLightTheme)
+            .clickable(onClick = onOpenSeries),
         shape = PranavShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+        color = LocalPranavColors.current.glassCardFill,
+        border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
+        shadowElevation = 5.dp,
     ) {
         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(modifier = Modifier.width(126.dp).aspectRatio(16f / 9f).clip(PranavShapes.Thumbnail).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {

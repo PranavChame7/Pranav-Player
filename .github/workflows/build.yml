@@ -1,4 +1,4 @@
-name: Build & Release Pranav Player v9.6.0
+name: Build & Release Pranav Player v9.7.0
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ on:
       release_tag:
         description: "GitHub Release tag"
         required: true
-        default: "v9.6.0"
+        default: "v9.7.0"
         type: string
   push:
     tags:
@@ -30,13 +30,13 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Rust Core + Pranav Player v9.6.0 APK
+    name: Rust Core + Pranav Player v9.7.0 APK
     runs-on: ubuntu-latest
 
     env:
       PINNED_NDK_VERSION: "27.2.12479018"
       GRADLE_VERSION: "8.11.1"
-      APP_VERSION: "9.6.0"
+      APP_VERSION: "9.7.0"
 
     steps:
       - name: Checkout repository
@@ -137,18 +137,24 @@ jobs:
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
-      - name: Bundle Official Manrope Variable Font (Build-Time Only; App Remains 100% Offline)
+      - name: Bundle Outfit + Plus Jakarta Sans Variable Fonts (Build-Time Only; App Remains 100% Offline)
         run: |
           mkdir -p app/src/main/res/font
-          if [[ ! -f app/src/main/res/font/manrope_variable.ttf ]]; then
-            if curl -fsSL "https://github.com/google/fonts/raw/main/ofl/manrope/Manrope%5Bwght%5D.ttf" \
-              -o "${RUNNER_TEMP}/manrope_variable.ttf" && [[ -s "${RUNNER_TEMP}/manrope_variable.ttf" ]]; then
-              mv "${RUNNER_TEMP}/manrope_variable.ttf" app/src/main/res/font/manrope_variable.ttf
-            else
-              rm -f "${RUNNER_TEMP}/manrope_variable.ttf" app/src/main/res/font/manrope_variable.ttf
-              echo "Manrope download skipped; falling back to system sans-serif."
+          fetch_font() {
+            local url="$1"
+            local dest="$2"
+            if [[ ! -f "$dest" ]]; then
+              local tmp="${RUNNER_TEMP}/$(basename "$dest")"
+              if curl -fsSL "$url" -o "$tmp" && [[ -s "$tmp" ]]; then
+                mv "$tmp" "$dest"
+              else
+                rm -f "$tmp" "$dest"
+                echo "Font download skipped for $(basename "$dest"); graceful fallback active."
+              fi
             fi
-          fi
+          }
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf" "app/src/main/res/font/outfit_variable.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" "app/src/main/res/font/plus_jakarta_sans_variable.ttf"
 
       - name: Ensure Gradle Wrapper Jar
         run: |
@@ -296,7 +302,7 @@ jobs:
       - name: Upload APK & Checksum Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pranav-player-v9.6.0-apks
+          name: pranav-player-v9.7.0-apks
           path: dist-apks/*
           if-no-files-found: error
 

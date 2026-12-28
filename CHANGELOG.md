@@ -1,3 +1,11 @@
+## v9.7.0 (versionCode 97) — Midnight Liquid Glass UI (v8 Spirit + iPhone Liquid Glass + Outfit & Plus Jakarta Sans)
+
+- **Midnight Liquid Glass Aesthetic (`Theme.kt`, `PranavShaders.kt`, `UserPreferences.kt`):** Brought back v8.0.0's deep obsidian `#07080C` backdrop & vibrant dual-tone **Aurora Ember** (`#FF7A00` → `#FF3D71`) gradients as default, elevated with iOS-style frosted translucent glass cards (`glassCardFill`, `glassElevatedFill`), top-lit specular glass rim highlights (`glassHighlightBorder`), and `Modifier.liquidGlassSheen`.
+- **Flagship Dual Font Pairing (`Theme.kt`, `.github/workflows/build.yml`):** Paired **Outfit Variable** (bold geometric display & section headings) with **Plus Jakarta Sans Variable** (crisp UI body, cards & `tnum` tabular timers), atomically bundled offline at GitHub Actions build time.
+- **Floating iPhone Liquid Glass Navigation Dock & Header (`InteractiveControls.kt`, `PranavNavGraph.kt`, `VideoHomeScreen.kt`):** Added `FloatingGlassNavigationBar` (frosted floating pill dock with spring-animated luminous active capsule), subtle top radial Aurora backdrop glow, glowing gradient `"P"` monogram badge, restored quick Watch Log & Settings header actions, and upgraded `Folders | All Videos` to the sliding `LiquidSegmentedPill`.
+- **Restored 3D Coverflow, Specular Touch-Tilt & Prismatic Hero Borders (`ThreeDEffects.kt`, `VideoItemCards.kt`, `DockedMiniPlayer.kt`, `MoreScreen.kt`):** Restored live `coverflow3D` carousel depth, tactile 6°–8° `pressTilt3D` specular sheen, dual-tone `prismaticBorderShader` on Continue Watching Hero & active `DockedMiniPlayer`, glowing gradient progress bars, and frosted glass cards throughout.
+- **100% of v9.6.0 Engine & CI Fixes Preserved:** Single Media3 `1.11.1` + NextLib `1.11.1-0.19.0` + Rust DSP core, zero LibVLC, all Phase 2/3/5 fixes, and `build-tools;36.0.0` CI fix intact.
+
 ## v9.6.0 (versionCode 96) — GitHub Actions CI Fix & Runtime Hardening
 
 - **Fixed GitHub Actions Build-Tools Blocker (`.github/workflows/build.yml`):** Replaced invalid `build-tools;38.0.0` with `build-tools;36.0.0` plus dynamic `apksigner`/`aapt2`/`zipalign` resolution matching `compileSdk = 36`, made Manrope font build-time download atomic so failed curls can never break `aapt2`, and hardened the 16 KB ELF `LOAD` segment flag parser for multi-token `R E` flags.

@@ -95,6 +95,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
 
 /**
  * Tactile Elastic Glow Button:
@@ -355,27 +357,47 @@ fun <T> LiquidSegmentedPill(
     val animatedIndex by animateFloatAsState(selectedIdx.toFloat(), PranavMotion.spatialBouncy(), label = "pillSlide")
     val colors = LocalPranavColors.current
 
+    val tokens = LocalPranavTokens.current
     Surface(
-        modifier = modifier.fillMaxWidth().height(44.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, colors.hairlineBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .clip(PranavShapes.Pill)
+            .liquidGlassSheen(cornerRadius = 20.dp, isLight = tokens.isLightTheme),
+        shape = PranavShapes.Pill,
+        color = colors.glassCardFill,
+        border = BorderStroke(1.dp, colors.glassHighlightBorder),
+        shadowElevation = 4.dp,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(4.dp)) {
             val segmentWidth = maxWidth / items.size.coerceAtLeast(1)
             val density = LocalDensity.current
             val offsetXPx = with(density) { (segmentWidth * animatedIndex).roundToPx() }
 
-            // Sliding luminous liquid pill
-            Box(
+            // iPhone Liquid Glass sliding active capsule with dual-tone glow + luminous top rim
+            Surface(
                 modifier = Modifier
                     .offset { IntOffset(offsetXPx, 0) }
                     .width(segmentWidth)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.horizontalGradient(listOf(colors.accentCyan.copy(alpha = 0.24f), colors.accentViolet.copy(alpha = 0.28f))))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
-            )
+                    .fillMaxHeight(),
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, colors.glassHighlightBorder),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    colors.accentCyan.copy(alpha = 0.28f),
+                                    colors.accentViolet.copy(alpha = 0.26f),
+                                )
+                            )
+                        )
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f))
+                )
+            }
 
             Row(Modifier.fillMaxSize()) {
                 items.forEachIndexed { idx, item ->
@@ -689,24 +711,42 @@ fun VaultHeaderUnlockTitle(
             .padding(vertical = 4.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawCircle(colors.accentCyan.copy(alpha = 0.16f))
-                val p = holdProgress.value
-                if (p > 0.01f) {
-                    drawArc(
-                        brush = colors.accentGradient,
-                        startAngle = -90f,
-                        sweepAngle = 360f * p,
-                        useCenter = false,
-                        style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round),
-                    )
+        Surface(
+            modifier = Modifier.size(34.dp),
+            shape = CircleShape,
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, colors.glassHighlightBorder),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                colors.accentCyan.copy(alpha = 0.28f),
+                                colors.accentViolet.copy(alpha = 0.24f),
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val p = holdProgress.value
+                    if (p > 0.01f) {
+                        drawArc(
+                            brush = colors.accentGradient,
+                            startAngle = -90f,
+                            sweepAngle = 360f * p,
+                            useCenter = false,
+                            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
                 }
+                Text("P", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = colors.accentCyan)
             }
-            Text("P", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = colors.accentCyan)
         }
-        Spacer(Modifier.width(9.dp))
-        Text("Pranav Player", fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(10.dp))
+        Text("Pranav Player", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1013,5 +1053,121 @@ fun ModernGlassPillButton(
             color = tokens.overlayText,
             maxLines = 1,
         )
+    }
+}
+
+
+/**
+ * Floating iPhone-Style Liquid Glass Bottom Navigation Dock:
+ * Frosted translucent pill with top-lit specular glass border, spring-animated glowing active capsule,
+ * and 48 dp accessible touch targets.
+ */
+@Composable
+fun <T> FloatingGlassNavigationBar(
+    items: List<T>,
+    selectedItem: T,
+    labelOf: @Composable (T) -> String,
+    iconOf: (T) -> ImageVector,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val colors = LocalPranavColors.current
+    val tokens = LocalPranavTokens.current
+    val selectedIdx = items.indexOf(selectedItem).coerceAtLeast(0)
+    val animatedIndex by animateFloatAsState(selectedIdx.toFloat(), PranavMotion.spatialBouncy(), label = "dockSlide")
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(PranavShapes.FloatingDock)
+                .liquidGlassSheen(cornerRadius = 28.dp, isLight = tokens.isLightTheme),
+            shape = PranavShapes.FloatingDock,
+            color = colors.glassElevatedFill,
+            border = BorderStroke(1.dp, colors.glassHighlightBorder),
+            shadowElevation = 14.dp,
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                val segmentWidth = maxWidth / items.size.coerceAtLeast(1)
+                val density = LocalDensity.current
+                val offsetXPx = with(density) { (segmentWidth * animatedIndex).roundToPx() }
+
+                // Sliding frosted luminous active capsule
+                Surface(
+                    modifier = Modifier
+                        .offset { IntOffset(offsetXPx, 0) }
+                        .width(segmentWidth)
+                        .fillMaxHeight(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        colors.accentCyan.copy(alpha = 0.26f),
+                                        colors.accentViolet.copy(alpha = 0.22f),
+                                    )
+                                )
+                            )
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.42f))
+                    )
+                }
+
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    items.forEachIndexed { idx, item ->
+                        val isSelected = idx == selectedIdx
+                        val iconScale by animateFloatAsState(
+                            if (isSelected) 1.14f else 0.96f,
+                            PranavMotion.spatialBouncy(),
+                            label = "dockIconScale",
+                        )
+                        val lbl = labelOf(item)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(22.dp))
+                                .clickable {
+                                    if (!isSelected) {
+                                        PranavHaptics.lightTap(view)
+                                        onSelect(item)
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = iconOf(item),
+                                contentDescription = lbl,
+                                tint = if (isSelected) colors.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = lbl,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

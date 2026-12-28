@@ -45,6 +45,12 @@ import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
+import com.pranavplayer.app.core.ui.theme.LocalPranavTokens
 
 /**
  * Phase 4 "More" Tab:
@@ -185,22 +191,37 @@ private fun MoreRowCard(
     subtitle: String,
     onClick: () -> Unit,
 ) {
+    val colors = LocalPranavColors.current
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = PranavSpace.MinTouchTarget)
             .pressCardScale()
             .clip(PranavShapes.Card)
+            .liquidGlassSheen(cornerRadius = 18.dp, isLight = LocalPranavTokens.current.isLightTheme)
             .clickable(onClick = onClick),
         shape = PranavShapes.Card,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+        color = colors.glassCardFill,
+        border = BorderStroke(1.dp, colors.glassHighlightBorder),
+        shadowElevation = 4.dp,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(colors.accentCyan.copy(alpha = 0.22f), colors.accentViolet.copy(alpha = 0.16f))
+                        )
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = colors.accentCyan, modifier = Modifier.size(22.dp))
+            }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

@@ -37,7 +37,7 @@ enum class FftVisualizerMode(val label: String) {
 }
 
 enum class ThemeMode(val label: String) {
-    DEEP_OBSIDIAN("Cinema Dark"),
+    DEEP_OBSIDIAN("Midnight Glass"),
     AMOLED_BLACK("AMOLED"),
     LIGHT("Light"),
     DYNAMIC_DARK("Material You"),
@@ -157,7 +157,7 @@ data class MusicQueueCheckpoint(
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DEEP_OBSIDIAN,
     val dynamicColor: Boolean = false,
-    val accentPreset: AccentPreset = AccentPreset.CINEMA_AMBER,
+    val accentPreset: AccentPreset = AccentPreset.AURORA_EMBER,
     val visualEffectsMode: VisualEffectsMode = VisualEffectsMode.BALANCED,
     val gyroParallaxEnabled: Boolean = false,
     val fillAroundCutout: Boolean = true,

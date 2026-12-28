@@ -564,7 +564,8 @@ class PranavCoreTests {
         assertEquals(0xFF000000.toInt(), PranavPalette.VideoPureBlack.value.shr(32).toInt())
 
         // Default accent & Light/AMOLED/Material You theme options
-        assertEquals(AccentPreset.CINEMA_AMBER, UserPreferences().accentPreset)
+        assertEquals(AccentPreset.AURORA_EMBER, UserPreferences().accentPreset)
+        assertEquals(0xFF07080C.toInt(), PranavPalette.MidnightBackground.value.shr(32).toInt())
         assertTrue(ThemeMode.LIGHT in ThemeMode.entries && ThemeMode.AMOLED_BLACK in ThemeMode.entries && ThemeMode.DYNAMIC_DARK in ThemeMode.entries)
 
         // 8 dp grid & 48 dp touch target
@@ -572,7 +573,9 @@ class PranavCoreTests {
         assertEquals(48.dp, PranavSpace.MinTouchTarget)
 
         // Type scale: 28, 20, 16, 14, 12 sp with tabular digits
-        val typo = buildPranavTypography(FontFamily.SansSerif)
+        val typo = buildPranavTypography(FontFamily.SansSerif, FontFamily.Default)
+        assertEquals(FontFamily.Default, typo.titleLarge.fontFamily)
+        assertEquals(FontFamily.SansSerif, typo.bodyMedium.fontFamily)
         assertEquals(28.sp, typo.displaySmall.fontSize)
         assertEquals(20.sp, typo.titleLarge.fontSize)
         assertEquals(16.sp, typo.titleMedium.fontSize)

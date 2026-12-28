@@ -76,12 +76,12 @@ fun Modifier.pressTilt3D(
     var targetRotY by remember { mutableFloatStateOf(0f) }
     var touchNormX by remember { mutableFloatStateOf(0.5f) }
     var touchNormY by remember { mutableFloatStateOf(0.5f) }
-    val clampedMaxTilt = maxTiltDeg.coerceIn(1f, 5f)
+    val clampedMaxTilt = maxTiltDeg.coerceIn(1f, 8f)
 
-    val animRotX by animateFloatAsState(if (isPressed) targetRotX else 0f, PranavMotion.cardPressSpring(), label = "tiltX")
-    val animRotY by animateFloatAsState(if (isPressed) targetRotY else 0f, PranavMotion.cardPressSpring(), label = "tiltY")
+    val animRotX by animateFloatAsState(if (isPressed) targetRotX else 0f, PranavMotion.spatialBouncy(), label = "tiltX")
+    val animRotY by animateFloatAsState(if (isPressed) targetRotY else 0f, PranavMotion.spatialBouncy(), label = "tiltY")
     val animScale by animateFloatAsState(if (isPressed) pressedScale else 1f, PranavMotion.cardPressSpring(), label = "tiltScale")
-    val sheenAlpha by animateFloatAsState(if (isPressed) 0.10f else 0f, PranavMotion.effectFast(), label = "sheenAlpha")
+    val sheenAlpha by animateFloatAsState(if (isPressed) 0.15f else 0f, PranavMotion.effectFast(), label = "sheenAlpha")
 
     this
         .pointerInput(enabled) {
@@ -122,13 +122,33 @@ fun Modifier.pressTilt3D(
         }
 }
 
-/** Phase 4: Extra carousel 3D rotation removed — only soft press tilt on cards & Now Playing album-art flip are used. */
+/** Expressive 3D Coverflow perspective for horizontal carousels (respects Remove Animations & Battery Saver). */
 fun Modifier.coverflow3D(
     lazyListState: LazyListState,
     itemKey: Any,
-    maxRotationY: Float = 0f,
-    minScale: Float = 1f,
-): Modifier = this
+    maxRotationY: Float = 11f,
+    minScale: Float = 0.93f,
+): Modifier = composed {
+    val motion = LocalPranavMotionConfig.current
+    if (!motion.threeDEnabled || motion.isReduced || maxRotationY <= 0f) return@composed this
+
+    this.graphicsLayer {
+        val layoutInfo = lazyListState.layoutInfo
+        val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.key == itemKey }
+        if (itemInfo != null && layoutInfo.viewportSize.width > 0) {
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+            val itemCenter = itemInfo.offset + itemInfo.size / 2f
+            val norm = ((itemCenter - viewportCenter) / (layoutInfo.viewportSize.width * 0.58f)).coerceIn(-1f, 1f)
+            val absNorm = abs(norm)
+            rotationY = -norm * maxRotationY
+            val s = 1f - (1f - minScale) * absNorm
+            scaleX = s
+            scaleY = s
+            alpha = 1f - 0.14f * absNorm
+            cameraDistance = 16f * density
+        }
+    }
+}
 
 /**
  * 180-degree 3D Flip Card — flips album artwork cleanly (320 ms) to reveal Lyrics on Now Playing.
