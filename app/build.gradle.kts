@@ -60,8 +60,8 @@ android {
         applicationId = "com.pranavplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 97
-        versionName = "9.7.0"
+        versionCode = 102
+        versionName = "10.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

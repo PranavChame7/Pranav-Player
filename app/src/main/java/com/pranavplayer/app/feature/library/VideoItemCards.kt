@@ -122,7 +122,7 @@ fun ContinueWatchingCarousel(
             Text(stringResource(R.string.in_progress_count, items.size), style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        // Large 16:9 Liquid Glass Continue Watching Hero Card with Prismatic Border & Aurora Progress
+        // V10 Full-Bleed Cinematic Liquid Glass Continue Watching Hero Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -137,100 +137,134 @@ fun ContinueWatchingCarousel(
                     violetColor = colors.accentViolet,
                     enabled = true,
                 )
-                .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
                 .clickable { onResume(hero) }
                 .semantics { contentDescription = "Resume $heroTitle, $heroRemaining" },
             shape = PranavShapes.Card,
             color = colors.glassCardFill,
             border = BorderStroke(1.dp, colors.glassHighlightBorder),
-            shadowElevation = 10.dp,
+            shadowElevation = 12.dp,
         ) {
-            Column(Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9.5f)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                MediaThumbnail(hero.uri, heroTitle, Modifier.fillMaxSize(), customImagePath = hero.customThumbnailPath, videoDurationMs = hero.durationMs)
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                ) {
-                    MediaThumbnail(hero.uri, heroTitle, Modifier.fillMaxSize(), customImagePath = hero.customThumbnailPath, videoDurationMs = hero.durationMs)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.62f))
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.34f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.88f),
                                 )
                             )
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.58f))
-                            .clickable { onDismiss(hero) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.Close, "Dismiss $heroTitle from Continue Watching", tint = Color.White, modifier = Modifier.size(17.dp))
-                    }
-                    hero.resolutionBadge?.let { qual ->
-                        MetadataPill(
-                            text = qual,
-                            containerColor = Color.Black.copy(alpha = 0.68f),
-                            contentColor = colors.accentCyan,
-                            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
                         )
-                    }
-                    MetadataPill(
-                        text = heroRemaining,
-                        containerColor = Color.Black.copy(alpha = 0.72f),
-                        contentColor = Color.White,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 10.dp, vertical = 10.dp),
-                    )
-                    Box(Modifier.fillMaxWidth().height(3.5.dp).align(Alignment.BottomCenter).background(colors.progressTrack)) {
-                        Box(Modifier.fillMaxWidth(hero.progressFraction.coerceIn(0.02f, 1f)).fillMaxHeight().background(colors.accentGradient))
-                    }
-                }
+                )
+
+                // Top-left frosted glass quality + remaining badges
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = heroTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "$heroRemaining · ${hero.folderName}",
-                            style = TabularLabelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    hero.resolutionBadge?.let { qual ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.Black.copy(alpha = 0.56f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                        ) {
+                            Text(
+                                text = if (!hero.hdrBadge.isNullOrBlank()) "$qual ${hero.hdrBadge}" else qual,
+                                style = TabularLabelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                     Surface(
-                        onClick = { onResume(hero) },
-                        shape = PranavShapes.Pill,
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, colors.glassHighlightBorder),
-                        modifier = Modifier.heightIn(min = PranavSpace.MinTouchTarget),
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.Black.copy(alpha = 0.56f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
                     ) {
-                        Row(
+                        Text(
+                            text = heroRemaining,
+                            style = TabularLabelSmall,
+                            color = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                // Top-right dismiss button
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.52f))
+                        .clickable { onDismiss(hero) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Close, "Dismiss $heroTitle from Continue Watching", tint = Color.White, modifier = Modifier.size(16.dp))
+                }
+
+                // Center frosted glass Play circle
+                Surface(
+                    modifier = Modifier.align(Alignment.Center).size(54.dp),
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.42f),
+                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.48f)),
+                    shadowElevation = 6.dp,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
+                }
+
+                // Bottom title, tabular timestamp, and glowing Aurora progress track
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = heroTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${FormatUtils.formatDuration(hero.positionMs)} / ${FormatUtils.formatDuration(hero.durationMs)} · ${hero.folderName}",
+                        style = TabularLabelSmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.24f)),
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .background(colors.accentGradient)
-                                .padding(horizontal = 16.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text("Resume", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
+                                .fillMaxWidth(hero.progressFraction.coerceIn(0.03f, 1f))
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(colors.accentGradient),
+                        )
                     }
                 }
             }
@@ -635,18 +669,37 @@ fun SeriesCard(
         border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
         shadowElevation = 5.dp,
     ) {
+        val colors = LocalPranavColors.current
+        val watchFrac = if (series.totalEpisodes > 0) (series.watchedCount.toFloat() / series.totalEpisodes.toFloat()).coerceIn(0f, 1f) else 0f
+        val seasonLabel = if (series.seasons.size > 1) "${series.seasons.size} Seasons" else "Season ${series.seasons.firstOrNull() ?: 1}"
         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(modifier = Modifier.width(126.dp).aspectRatio(16f / 9f).clip(PranavShapes.Thumbnail).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Box(modifier = Modifier.width(132.dp).aspectRatio(16f / 9f).clip(PranavShapes.Thumbnail).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
                 MediaThumbnail(series.posterUri, series.showName, Modifier.fillMaxSize(), customImagePath = series.customThumbnailPath)
                 MetadataPill("${series.totalEpisodes} Ep", Color.Black.copy(alpha = 0.78f), Color.White, Modifier.align(Alignment.BottomEnd).padding(6.dp))
+                if (watchFrac > 0f) {
+                    Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter).background(colors.progressTrack)) {
+                        Box(Modifier.fillMaxWidth(watchFrac).fillMaxHeight().background(colors.accentGradient))
+                    }
+                }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(series.showName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${series.watchedCount} / ${series.totalEpisodes} watched", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Surface(onClick = onResumeEpisode, shape = PranavShapes.Pill, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))) {
-                    Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                        Text("Resume ${series.resumeLabel}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(series.showName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("$seasonLabel · ${series.watchedCount} / ${series.totalEpisodes} watched", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(
+                    onClick = onResumeEpisode,
+                    shape = PranavShapes.Pill,
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .background(colors.accentGradient)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("Resume ${series.resumeLabel}", style = TabularLabelSmall, color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 }
             }

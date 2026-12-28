@@ -1032,6 +1032,9 @@ private fun VideoPlayerContent(
         val maxV = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         mutableFloatStateOf((audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxV) * 100f)
     }
+    var currentBrightnessPct by remember {
+        mutableIntStateOf((readSystemBrightnessFraction(context) * 100f).toInt().coerceIn(1, 100))
+    }
     DisposableEffect(context, audioManager) {
         val volReceiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -1071,6 +1074,19 @@ private fun VideoPlayerContent(
         audioDelayMs = ms
         if (!isBtConnected) perVideoBaseAudioDelayMs = ms
         playerController.setAudioDelayMs(ms)
+    }
+
+    fun applyBrightnessPercent(newPercent: Float) {
+        val clamped = newPercent.coerceIn(1f, 100f)
+        val frac = (clamped / 100f).coerceIn(0.01f, 1f)
+        activity?.window?.let { win ->
+            val lp = win.attributes
+            lp.screenBrightness = frac
+            win.attributes = lp
+        }
+        val pct = clamped.toInt()
+        currentBrightnessPct = pct
+        liquidLevelHud = LevelHudState(isVolume = false, percent = pct)
     }
 
     fun applyVolume200(newPercent: Float) {
@@ -1316,7 +1332,10 @@ private fun VideoPlayerContent(
                 viewModel.clearSeekPreview()
             },
             onVolumePercentChanged = ::applyVolume200,
-            onBrightnessHud = { pct -> liquidLevelHud = LevelHudState(isVolume = false, percent = pct) },
+            onBrightnessHud = { pct ->
+                currentBrightnessPct = pct.coerceIn(0, 100)
+                liquidLevelHud = LevelHudState(isVolume = false, percent = pct)
+            },
             onClearLevelHud = { liquidLevelHud = null },
             onZoomPanChanged = { z, p ->
                 zoomScale = z
@@ -1340,7 +1359,7 @@ private fun VideoPlayerContent(
 
         if (isScrubbing) {
             val chName = chapters.lastOrNull { it.startMs <= scrubTargetMs }?.title
-            Surface(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 132.dp), shape = PranavShapes.Card, color = Color.Black.copy(alpha = 0.88f), border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder)) {
+            Surface(modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 132.dp), shape = PranavShapes.Card, color = Color(0xCC0A0D14), border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder), shadowElevation = 10.dp) {
                 Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Box(Modifier.width(172.dp).aspectRatio(16f / 9f).clip(PranavShapes.Thumbnail).background(Color(0xFF141A24)), contentAlignment = Alignment.Center) {
                         val bmp = scrubPreviewBitmap
@@ -1411,7 +1430,7 @@ private fun VideoPlayerContent(
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .displayCutoutPadding()
-                .padding(top = 60.dp, end = 16.dp),
+                .padding(top = 76.dp, end = 16.dp),
         ) {
             QuickSubtitleControlBar(
                 subtitleDelayMs = subtitleDelayMs,
@@ -1519,7 +1538,7 @@ private fun VideoPlayerContent(
         FastForwardDropPill(isLongPressBoostActive, prefs.longPressSpeed, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 18.dp))
         liquidLevelHud?.let { hud -> LiquidLevelCapsule(hud.isVolume, hud.percent, Modifier.align(if (hud.isVolume) Alignment.CenterEnd else Alignment.CenterStart).displayCutoutPadding().padding(horizontal = 24.dp)) }
         hudText?.let { text ->
-            Surface(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 68.dp), shape = PranavShapes.Card, color = Color.Black.copy(alpha = 0.80f), border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))) {
+            Surface(modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 80.dp), shape = PranavShapes.Pill, color = Color(0xBA0A0D14), border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder), shadowElevation = 8.dp) {
                 Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(text, style = MaterialTheme.typography.titleMedium, color = hudAccentColor)
                     hudSubtext?.let { Text(it, style = TabularLabelSmall, color = Color.White.copy(alpha = 0.78f)) }
@@ -1537,12 +1556,31 @@ private fun VideoPlayerContent(
             }
         }
 
-        // 4. Controls HUD
+        // 4. V10 Liquid Glass Cinema HUD
+        val hudResolutionBadge = remember(videoWidth, videoHeight) {
+            FormatUtils.deriveResolutionBadge(videoWidth, videoHeight, null)
+        }
+        val hudDecoderBadge = if (decoderMode == DecoderMode.AUTO) effectiveDecoderMode.badge else decoderMode.badge
+        val hudAudioBadge = audioCodecName.takeIf { it.isNotBlank() && it != "-" } ?: audioCodecBadge
         VideoPlayerControlsHud(
             visible = controlsVisible && !isInPipMode && !showGestureGuide && !isKidsLocked && playbackFailure == null && !showMovieFinishedOverlay && askResumePromptMs == null && !subAdjustMode,
             isLocked = isLocked,
             isLandscape = isLandscape,
             mediaTitle = mediaTitle,
+            resolutionLabel = hudResolutionBadge,
+            decoderBadge = hudDecoderBadge,
+            audioCodecLabel = hudAudioBadge,
+            isHdrVideo = isHdrVideo,
+            isEnhanceActive = colorFilters.isActive && !isHdrVideo,
+            isClearVoiceActive = dspSettings.isClearVoiceActive,
+            isEqActive = !dspSettings.isFlatBypass,
+            isAbLoopActive = abLoopA >= 0L,
+            canOpenPopup = !isVaultItem,
+            hasNextVideo = hasNextVideo && onPlayNextVideo != null,
+            showEdgeSliders = isLandscape && liquidLevelHud == null && !isScrubbing,
+            brightnessPercent = currentBrightnessPct,
+            volumePercent = virtualVolume200.toInt(),
+            isSleepTimerActive = sleepTimerEndMs > 0L || sleepAtEndOfVideo,
             isPlaying = isPlaying,
             currentPosMs = currentPosMs,
             safeDurationMs = safeDurationNow(),
@@ -1589,6 +1627,53 @@ private fun VideoPlayerContent(
             },
             onOpenMore = { activeSheet = ActivePlayerSheet.TOOLS },
             onRotate = ::toggleScreenOrientation,
+            onOpenEnhance = { activeSheet = ActivePlayerSheet.COLOR_FILTERS },
+            onOpenDecoder = { activeSheet = ActivePlayerSheet.DECODER },
+            onToggleClearVoice = {
+                if (dspSettings.isClearVoiceActive) {
+                    applyDspUpdate(dspSettings.copy(eqBandsDb = EqPreset.FLAT.bandsDb, nightMode = false), EqPreset.FLAT)
+                    hudText = "Clear Voice Off"
+                } else {
+                    applyDspUpdate(dspSettings.withPreset(EqPreset.CLEAR_VOICE), EqPreset.CLEAR_VOICE)
+                    hudText = "Clear Voice On"
+                    hudSubtext = "Dialogue lifted · Loud effects softened"
+                }
+            },
+            onLaunchPopup = { launchPopupPlayer() },
+            onOpenEq = { activeSheet = ActivePlayerSheet.DSP_EQ },
+            onOpenBookmarks = { activeSheet = ActivePlayerSheet.CHAPTERS_BOOKMARKS },
+            onCycleAbLoop = {
+                when {
+                    abLoopA < 0L -> {
+                        abLoopA = enginePositionNow()
+                        hudText = "A-B Loop: Point A set"
+                    }
+                    abLoopB < 0L -> {
+                        val pos = enginePositionNow()
+                        if (pos > abLoopA + 500L) {
+                            abLoopB = pos
+                            hudText = "A-B Loop Active"
+                        } else {
+                            abLoopA = -1L; abLoopB = -1L
+                            hudText = "A-B Loop Cleared"
+                        }
+                    }
+                    else -> {
+                        abLoopA = -1L; abLoopB = -1L
+                        hudText = "A-B Loop Cleared"
+                    }
+                }
+            },
+            onSnapshot = { captureTextureFrame(false) },
+            onPlayNextVideo = onPlayNextVideo?.let { nextAction ->
+                {
+                    persistNow()
+                    nextAction()
+                }
+            },
+            onBrightnessPercentChanged = ::applyBrightnessPercent,
+            onVolumePercentChanged = ::applyVolume200,
+            onOpenSleepTimer = { activeSheet = ActivePlayerSheet.SLEEP_TIMER },
         )
 
         if (isKidsLocked && !isInPipMode) {

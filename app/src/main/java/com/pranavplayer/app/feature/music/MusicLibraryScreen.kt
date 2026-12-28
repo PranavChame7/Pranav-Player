@@ -69,6 +69,15 @@ import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.pranavplayer.app.core.ui.components.LiquidSegmentedPill
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
+import com.pranavplayer.app.core.ui.theme.AnimatedEqualizerBars
+import com.pranavplayer.app.core.ui.theme.LocalPranavTokens
 
 enum class MusicSubTab(val label: String, val labelRes: Int) {
     SONGS("Songs", R.string.tab_songs),
@@ -104,20 +113,36 @@ fun MusicLibraryView(
 ) {
     var selectedFolderPath by remember { mutableStateOf<String?>(null) }
 
+    val colors = LocalPranavColors.current
+    val tokens = LocalPranavTokens.current
+    val songsLbl = stringResource(MusicSubTab.SONGS.labelRes)
+    val albumsLbl = stringResource(MusicSubTab.ALBUMS.labelRes)
+    val artistsLbl = stringResource(MusicSubTab.ARTISTS.labelRes)
+    val foldersLbl = stringResource(MusicSubTab.FOLDERS.labelRes)
+
     Column(modifier = modifier.fillMaxSize()) {
-        PrimaryTabRow(
-            selectedTabIndex = activeTab.ordinal,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.primary,
-        ) {
-            MusicSubTab.entries.forEach { tab ->
-                Tab(
-                    selected = activeTab == tab,
-                    onClick = { selectedFolderPath = null; onSelectTab(tab) },
-                    text = { Text(stringResource(tab.labelRes), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                )
-            }
-        }
+        LiquidSegmentedPill(
+            items = MusicSubTab.entries,
+            selectedItem = activeTab,
+            labelOf = {
+                when (it) {
+                    MusicSubTab.SONGS -> songsLbl
+                    MusicSubTab.ALBUMS -> albumsLbl
+                    MusicSubTab.ARTISTS -> artistsLbl
+                    MusicSubTab.FOLDERS -> foldersLbl
+                }
+            },
+            iconOf = {
+                when (it) {
+                    MusicSubTab.SONGS -> Icons.Rounded.MusicNote
+                    MusicSubTab.ALBUMS -> Icons.Rounded.Album
+                    MusicSubTab.ARTISTS -> Icons.Rounded.Person
+                    MusicSubTab.FOLDERS -> Icons.Rounded.Folder
+                }
+            },
+            onSelect = { selectedFolderPath = null; onSelectTab(it) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
 
         if (state.tracks.isEmpty()) {
             EmptyStateView(
@@ -135,6 +160,8 @@ fun MusicLibraryView(
                 MusicTrackList(
                     tracks = state.tracks,
                     activeMediaKey = state.currentTrack?.mediaKey,
+                    isPlaying = state.isPlaying,
+                    showQuickPlayHeader = true,
                     onPlayTracks = onPlayTracks,
                     onAddPlayNext = onAddPlayNext,
                     onToggleFavorite = onToggleFavorite,
@@ -176,13 +203,16 @@ fun MusicLibraryView(
                                             val firstTrack = list.firstOrNull() ?: return@items
                                             Surface(
                                                 modifier = Modifier
-                                                    .width(156.dp)
-                                                    .pressTilt3D(maxTiltDeg = 4f)
+                                                    .width(164.dp)
+                                                    .coverflow3D(featuredRowState, "feat_$album", maxRotationY = 10f)
+                                                    .pressTilt3D(maxTiltDeg = 6f)
                                                     .clip(PranavShapes.Card)
+                                                    .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
                                                     .clickable { onPlayTracks(list, 0, false) },
                                                 shape = PranavShapes.Card,
-                                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                                                color = colors.glassCardFill,
+                                                border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                                                shadowElevation = 6.dp,
                                             ) {
                                                 Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     AlbumArtwork(firstTrack.albumArtUri, album, Modifier.fillMaxWidth().aspectRatio(1f).clip(PranavShapes.Thumbnail))
@@ -198,10 +228,17 @@ fun MusicLibraryView(
                         items(albums, key = { it.key }) { (album, list) ->
                             val firstTrack = list.firstOrNull() ?: return@items
                             Surface(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).pressCardScale().clip(PranavShapes.Card).clickable { onPlayTracks(list, 0, false) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .pressTilt3D(maxTiltDeg = 3.5f)
+                                    .clip(PranavShapes.Card)
+                                    .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
+                                    .clickable { onPlayTracks(list, 0, false) },
                                 shape = PranavShapes.Card,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                                color = colors.glassCardFill,
+                                border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                                shadowElevation = 4.dp,
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     AlbumArtwork(firstTrack.albumArtUri, album, Modifier.size(56.dp).clip(PranavShapes.Thumbnail))
@@ -239,13 +276,27 @@ fun MusicLibraryView(
                     ) {
                         items(artists, key = { it.key }) { (artist, list) ->
                             Surface(
-                                modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { onPlayTracks(list, 0, false) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pressCardScale()
+                                    .clip(PranavShapes.Card)
+                                    .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
+                                    .clickable { onPlayTracks(list, 0, false) },
                                 shape = PranavShapes.Card,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                                color = colors.glassCardFill,
+                                border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                                shadowElevation = 4.dp,
                             ) {
                                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(Brush.linearGradient(listOf(colors.accentCyan.copy(alpha = 0.24f), colors.accentViolet.copy(alpha = 0.18f)))),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Rounded.Person, null, tint = colors.accentCyan, modifier = Modifier.size(24.dp))
+                                    }
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(artist, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -275,7 +326,7 @@ fun MusicLibraryView(
                             OutlinedButton(onClick = { onPlayTracks(folderTracks, 0, true) }) { Icon(Icons.Rounded.Shuffle, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Shuffle") }
                         }
                     }
-                    MusicTrackList(folderTracks, state.currentTrack?.mediaKey, onPlayTracks, onAddPlayNext, onToggleFavorite, onHideTrackToVault, onEditTrackTags)
+                    MusicTrackList(folderTracks, state.currentTrack?.mediaKey, state.isPlaying, false, onPlayTracks, onAddPlayNext, onToggleFavorite, onHideTrackToVault, onEditTrackTags)
                 } else {
                     val folderListState = rememberLazyListState()
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -289,10 +340,16 @@ fun MusicLibraryView(
                                 val folderTracks = remember(state.tracks, folder.path) { state.tracks.filter { it.folderPath == folder.path } }
                                 var menu by remember { mutableStateOf(false) }
                                 Surface(
-                                    modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { selectedFolderPath = folder.path },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .pressCardScale()
+                                        .clip(PranavShapes.Card)
+                                        .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
+                                        .clickable { selectedFolderPath = folder.path },
                                     shape = PranavShapes.Card,
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                                    color = colors.glassCardFill,
+                                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                                    shadowElevation = 4.dp,
                                 ) {
                                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         AlbumArtwork(folder.artworkUri, folder.name, Modifier.size(54.dp).clip(PranavShapes.Thumbnail))
@@ -330,6 +387,8 @@ fun MusicLibraryView(
 private fun MusicTrackList(
     tracks: List<MusicTrack>,
     activeMediaKey: String?,
+    isPlaying: Boolean = false,
+    showQuickPlayHeader: Boolean = false,
     onPlayTracks: (List<MusicTrack>, Int, Boolean) -> Unit,
     onAddPlayNext: (MusicTrack) -> Unit,
     onToggleFavorite: (MusicTrack) -> Unit,
@@ -337,28 +396,90 @@ private fun MusicTrackList(
     onEditTrackTags: (MusicTrack) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val colors = LocalPranavColors.current
+    val tokens = LocalPranavTokens.current
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 152.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 152.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            if (showQuickPlayHeader && tracks.isNotEmpty()) {
+                item(key = "music_quick_actions") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            onClick = { onPlayTracks(tracks, 0, true) },
+                            shape = PranavShapes.Pill,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(colors.accentGradient)
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Shuffle All (${tracks.size})", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Surface(
+                            onClick = { onPlayTracks(tracks, 0, false) },
+                            shape = PranavShapes.Pill,
+                            color = colors.glassCardFill,
+                            border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.weight(0.78f),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, null, tint = colors.accentCyan, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Play All", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
             itemsIndexed(tracks, key = { _, it -> it.mediaKey }) { idx, track ->
                 val isActive = track.mediaKey == activeMediaKey
                 var menu by remember { mutableStateOf(false) }
                 Surface(
-                    modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { onPlayTracks(tracks, idx, false) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressCardScale()
+                        .clip(PranavShapes.Card)
+                        .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
+                        .clickable { onPlayTracks(tracks, idx, false) },
                     shape = PranavShapes.Card,
-                    color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, if (isActive) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
+                    color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f) else colors.glassCardFill,
+                    border = if (isActive) BorderStroke(1.2.dp, colors.accentCyan) else BorderStroke(1.dp, colors.glassHighlightBorder),
+                    shadowElevation = if (isActive) 6.dp else 3.dp,
                 ) {
-                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                         AlbumArtwork(track.albumArtUri, track.title, Modifier.size(48.dp).clip(PranavShapes.Thumbnail), customImagePath = track.customThumbnailPath)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(track.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(track.title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium, color = if (isActive) colors.accentCyan else MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text("${track.artist} · ${FormatUtils.formatDuration(track.durationMs)}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (isActive) {
+                            AnimatedEqualizerBars(isPlaying = isPlaying, modifier = Modifier.padding(end = 6.dp))
                         }
                         FavoriteHeartBurstButton(isFavorite = track.isFavorite, onClick = { onToggleFavorite(track) }, inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Box {

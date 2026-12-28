@@ -118,6 +118,8 @@ import com.pranavplayer.app.feature.player.DspEqSheetContent
 import com.pranavplayer.app.feature.player.formatPlaybackSpeed
 import com.pranavplayer.core.nativebridge.AutotuneKey
 import com.pranavplayer.core.nativebridge.AutotuneScale
+import androidx.compose.foundation.border
+import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
 
 private enum class NowPlayingSwipePage(val label: String) {
     NONE(""),
@@ -187,7 +189,7 @@ fun NowPlayingScreen(
             .liquidAuroraShader(
                 primaryColor = animatedPrimary,
                 secondaryColor = animatedSecondary,
-                baseColor = PranavPalette.CinemaBackground,
+                baseColor = PranavPalette.MidnightBackground,
                 timeProvider = { auroraTime },
                 audioEnergyProvider = { state.audioEnergy },
             )
@@ -233,13 +235,27 @@ fun NowPlayingScreen(
                             },
                             label = "npArtSlide",
                         ) { activeTrack ->
-                            Box(Modifier.fillMaxSize().clip(PranavShapes.Card)) {
+                            val npColors = LocalPranavColors.current
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .clip(PranavShapes.Card)
+                                    .prismaticBorderShader(
+                                        cornerRadius = 18.dp,
+                                        borderWidth = 1.6.dp,
+                                        timeProvider = { auroraTime },
+                                        cyanColor = animatedPrimary,
+                                        violetColor = animatedSecondary,
+                                        enabled = state.isPlaying,
+                                    )
+                                    .border(1.dp, npColors.glassHighlightBorder, PranavShapes.Card)
+                            ) {
                                 AlbumArtwork(activeTrack.albumArtUri, activeTrack.title, Modifier.fillMaxSize(), customImagePath = activeTrack.customThumbnailPath)
                                 ModernGlassIconButton(
                                     icon = Icons.Rounded.Lyrics,
                                     contentDescription = stringResource(R.string.action_flip_lyrics),
                                     onClick = { artFlippedToLyrics = true },
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp),
                                 )
                             }
                         }
@@ -274,11 +290,12 @@ fun NowPlayingScreen(
         val controlsSection: @Composable (Modifier) -> Unit = { ctrlMod ->
             Column(modifier = ctrlMod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!artFlippedToLyrics && state.preferences.fftVisualizerMode != FftVisualizerMode.OFF) {
+                    val npColors = LocalPranavColors.current
                     MusicVisualizerCanvas(
                         mode = state.preferences.fftVisualizerMode,
                         bins = state.fftBins,
-                        primaryColor = MaterialTheme.colorScheme.primary,
-                        secondaryColor = MaterialTheme.colorScheme.primary,
+                        primaryColor = npColors.accentCyan,
+                        secondaryColor = npColors.accentViolet,
                         isPlaying = state.isPlaying,
                     )
                 }
@@ -356,15 +373,29 @@ fun NowPlayingScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
-            // Top bar
+            // Top Liquid Glass Bar
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onCollapse, modifier = Modifier.size(PranavSpace.MinTouchTarget)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, "Collapse Now Playing", tint = Color.White, modifier = Modifier.size(30.dp))
+                ModernGlassIconButton(
+                    icon = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "Collapse Now Playing",
+                    onClick = onCollapse,
+                    size = 44.dp,
+                    iconSize = 26.dp,
+                )
+                Surface(
+                    shape = PranavShapes.Pill,
+                    color = Color(0x880A0D14),
+                    border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
+                ) {
+                    Text(
+                        track.qualityBadge,
+                        style = TabularLabelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
-                Surface(shape = PranavShapes.Pill, color = Color.White.copy(alpha = 0.12f)) {
-                    Text(track.qualityBadge, style = TabularLabelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
-                }
-                Spacer(Modifier.size(PranavSpace.MinTouchTarget))
+                Spacer(Modifier.size(44.dp))
             }
 
             if (isWide) {

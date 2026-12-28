@@ -97,6 +97,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 
 /**
  * Tactile Elastic Glow Button:
@@ -374,7 +377,7 @@ fun <T> LiquidSegmentedPill(
             val density = LocalDensity.current
             val offsetXPx = with(density) { (segmentWidth * animatedIndex).roundToPx() }
 
-            // iPhone Liquid Glass sliding active capsule with dual-tone glow + luminous top rim
+            // V10 MX + iPhone Liquid Glass glowing Aurora Ember sliding capsule
             Surface(
                 modifier = Modifier
                     .offset { IntOffset(offsetXPx, 0) }
@@ -383,53 +386,54 @@ fun <T> LiquidSegmentedPill(
                 shape = RoundedCornerShape(16.dp),
                 color = Color.Transparent,
                 border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                shadowElevation = 6.dp,
             ) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    colors.accentCyan.copy(alpha = 0.28f),
-                                    colors.accentViolet.copy(alpha = 0.26f),
-                                )
-                            )
-                        )
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f))
+                        .background(colors.accentGradient)
                 )
             }
 
+            val isCompact4 = items.size >= 4
+            val showIcon = !isCompact4 || maxWidth >= 340.dp
             Row(Modifier.fillMaxSize()) {
                 items.forEachIndexed { idx, item ->
                     val isSelected = idx == selectedIdx
-                    val iconScale by animateFloatAsState(if (isSelected) 1.12f else 0.94f, PranavMotion.spatialBouncy(), label = "segIcon")
+                    val iconScale by animateFloatAsState(if (isSelected) 1.08f else 0.95f, PranavMotion.spatialBouncy(), label = "segIcon")
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 if (!isSelected) {
                                     PranavHaptics.lightTap(view)
                                     onSelect(item)
                                 }
-                            },
+                            }
+                            .padding(horizontal = if (isCompact4) 3.dp else 6.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = iconOf(item),
-                            contentDescription = null,
-                            tint = if (isSelected) colors.accentCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                        )
-                        Spacer(Modifier.width(7.dp))
+                        if (showIcon) {
+                            Icon(
+                                imageVector = iconOf(item),
+                                contentDescription = null,
+                                tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(if (isCompact4) 14.dp else 17.dp)
+                                    .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                            )
+                            Spacer(Modifier.width(if (isCompact4) 3.dp else 6.dp))
+                        }
                         Text(
                             text = labelOf(item),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = if (isCompact4) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -646,9 +650,11 @@ fun GlowingVideoSeekbar(
             }
         }
         val tr = thumbRadius.toPx()
-        if (isDragging) {
-            drawCircle(accent.copy(alpha = 0.32f), radius = tr * 1.7f, center = Offset(activeX, cy))
-        }
+        drawCircle(
+            accent.copy(alpha = if (isDragging) 0.42f else 0.24f),
+            radius = tr * (if (isDragging) 1.85f else 1.45f),
+            center = Offset(activeX, cy),
+        )
         drawCircle(Color.White, radius = tr, center = Offset(activeX, cy))
     }
 }
@@ -713,28 +719,22 @@ fun VaultHeaderUnlockTitle(
     ) {
         Surface(
             modifier = Modifier.size(34.dp),
-            shape = CircleShape,
+            shape = RoundedCornerShape(11.dp),
             color = Color.Transparent,
             border = BorderStroke(1.dp, colors.glassHighlightBorder),
+            shadowElevation = 6.dp,
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                colors.accentCyan.copy(alpha = 0.28f),
-                                colors.accentViolet.copy(alpha = 0.24f),
-                            )
-                        )
-                    ),
+                    .background(colors.accentGradient),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     val p = holdProgress.value
                     if (p > 0.01f) {
                         drawArc(
-                            brush = colors.accentGradient,
+                            color = Color.White,
                             startAngle = -90f,
                             sweepAngle = 360f * p,
                             useCenter = false,
@@ -742,7 +742,12 @@ fun VaultHeaderUnlockTitle(
                         )
                     }
                 }
-                Text("P", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = colors.accentCyan)
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp),
+                )
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -809,66 +814,102 @@ fun DoubleTapArcRipple(
 }
 
 /**
- * 2. Liquid-fill vertical capsule for Brightness (0–100%) and Volume/200% Rust Boost (amber/violet glow >100%).
+ * 2. V10.2 MX + VLC + iPhone Liquid Glass Vertical Segmented Tick-Meter Capsule:
+ * Renders 18 precision frosted ticks for Brightness (0–100%) and Volume/200% Rust Boost (Aurora Ember glow >100%).
+ * Optionally accepts direct vertical drag input when pinned on the player HUD edges.
  */
 @Composable
 fun LiquidLevelCapsule(
     isVolume: Boolean,
     percent: Int,
     modifier: Modifier = Modifier,
+    onDragPercent: ((Float) -> Unit)? = null,
 ) {
     val colors = LocalPranavColors.current
     val isBoost = isVolume && percent > 100
     val maxVal = if (isVolume) 200f else 100f
-    val fillFrac by animateFloatAsState((percent / maxVal).coerceIn(0f, 1f), PranavMotion.effectFast(), label = "liquidFill")
-    val barBrush = when {
-        isBoost -> Brush.verticalGradient(listOf(colors.boostAmber, colors.accentViolet))
-        isVolume -> Brush.verticalGradient(listOf(colors.accentCyan, colors.accentViolet))
-        else -> Brush.verticalGradient(listOf(colors.boostAmber, colors.boostAmber))
+    val clampedPct = percent.coerceIn(0, maxVal.toInt())
+    val fillFrac by animateFloatAsState((clampedPct / maxVal).coerceIn(0f, 1f), PranavMotion.effectFast(), label = "liquidFill")
+    val latestPct by rememberUpdatedState(clampedPct.toFloat())
+    val latestOnDrag by rememberUpdatedState(onDragPercent)
+
+    val dragMod = if (onDragPercent != null) {
+        Modifier.pointerInput(isVolume) {
+            var running = latestPct
+            detectVerticalDragGestures(
+                onDragStart = { running = latestPct },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    val deltaPct = (-dragAmount / 160f) * maxVal
+                    running = (running + deltaPct).coerceIn(0f, maxVal)
+                    latestOnDrag?.invoke(running)
+                },
+            )
+        }
+    } else {
+        Modifier
     }
 
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = Color.Black.copy(alpha = 0.76f),
-        border = BorderStroke(1.dp, if (isBoost) colors.boostAmber.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.16f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .liquidGlassSheen(cornerRadius = 24.dp, isLight = false)
+            .then(dragMod),
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0x9E0A0D14),
+        border = if (isBoost) {
+            BorderStroke(1.2.dp, colors.accentCyan.copy(alpha = 0.85f))
+        } else {
+            BorderStroke(1.dp, colors.glassHighlightBorder)
+        },
+        shadowElevation = 8.dp,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 imageVector = if (isVolume) Icons.Rounded.VolumeUp else Icons.Rounded.Brightness6,
-                contentDescription = null,
-                tint = if (isBoost) colors.boostAmber else colors.accentCyan,
-                modifier = Modifier.size(20.dp),
+                contentDescription = if (isVolume) "Volume $clampedPct percent" else "Brightness $clampedPct percent",
+                tint = if (isBoost) colors.accentCyan else Color.White,
+                modifier = Modifier.size(18.dp),
             )
-            Box(
+            Canvas(
                 modifier = Modifier
-                    .width(8.dp)
-                    .height(110.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.BottomCenter,
+                    .width(16.dp)
+                    .height(112.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(fillFrac)
-                        .clip(CircleShape)
-                        .background(barBrush),
-                )
+                val ticks = 18
+                val gap = size.height / ticks.toFloat()
+                val barH = (gap * 0.44f).coerceAtLeast(1.8.dp.toPx())
+                val filledTicks = (fillFrac * ticks).toInt()
+                val boostStartTick = if (isVolume) ticks / 2 else ticks
+                for (i in 0 until ticks) {
+                    val y = size.height - (i + 1) * gap + (gap - barH) / 2f
+                    val isLit = i < filledTicks
+                    val tickColor = when {
+                        !isLit -> Color.White.copy(alpha = 0.20f)
+                        isVolume && i >= boostStartTick -> colors.accentCyan
+                        else -> Color.White.copy(alpha = 0.94f)
+                    }
+                    val tickW = if (isLit && (i == filledTicks - 1)) size.width else size.width * 0.82f
+                    val left = (size.width - tickW) / 2f
+                    drawRoundRect(
+                        color = tickColor,
+                        topLeft = Offset(left, y),
+                        size = Size(tickW, barH),
+                        cornerRadius = CornerRadius(barH, barH),
+                    )
+                }
             }
             Text(
-                text = "$percent%",
+                text = "$clampedPct%",
                 style = TabularLabelSmall,
                 fontWeight = FontWeight.Bold,
-                color = if (isBoost) colors.boostAmber else Color.White,
+                color = if (isBoost) colors.accentCyan else Color.White,
+                maxLines = 1,
             )
-            if (isBoost) {
-                Text("BOOST", style = TabularLabelSmall, color = colors.boostAmber, fontWeight = FontWeight.ExtraBold)
-            }
         }
     }
 }
@@ -957,10 +998,12 @@ fun ModernGlassIconButton(
     val view = LocalView.current
     val motion = LocalPranavMotionConfig.current
     val tokens = LocalPranavTokens.current
+    val colors = LocalPranavColors.current
     val scope = rememberCoroutineScope()
     val scale = remember { Animatable(1f) }
-    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else tokens.overlayGlassFill
-    val borderColor = if (active) activeTint.copy(alpha = 0.72f) else tokens.overlayGlassBorder
+    val activeBrush = Brush.linearGradient(
+        listOf(activeTint.copy(alpha = 0.34f), colors.accentViolet.copy(alpha = 0.26f))
+    )
 
     Box(
         modifier = modifier
@@ -968,8 +1011,15 @@ fun ModernGlassIconButton(
             .size(size)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(CircleShape)
-            .background(bgColor)
-            .border(1.dp, borderColor, CircleShape)
+            .then(
+                if (active) Modifier.background(activeBrush)
+                else Modifier.background(tokens.overlayGlassFill)
+            )
+            .liquidGlassSheen(cornerRadius = size / 2f, isLight = false)
+            .then(
+                if (active) Modifier.border(1.2.dp, activeTint.copy(alpha = 0.85f), CircleShape)
+                else Modifier.border(1.dp, colors.glassHighlightBorder, CircleShape)
+            )
             .pointerInput(motion.isReduced) {
                 detectTapGestures(
                     onPress = {
@@ -1009,18 +1059,27 @@ fun ModernGlassPillButton(
     val view = LocalView.current
     val motion = LocalPranavMotionConfig.current
     val tokens = LocalPranavTokens.current
+    val colors = LocalPranavColors.current
     val scope = rememberCoroutineScope()
     val scale = remember { Animatable(1f) }
-    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else tokens.overlayGlassFill
-    val borderColor = if (active) activeTint.copy(alpha = 0.72f) else tokens.overlayGlassBorder
+    val activeBrush = Brush.horizontalGradient(
+        listOf(activeTint.copy(alpha = 0.38f), colors.accentViolet.copy(alpha = 0.28f))
+    )
 
     Row(
         modifier = modifier
             .sizeIn(minHeight = 40.dp)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(PranavShapes.Pill)
-            .background(bgColor)
-            .border(1.dp, borderColor, PranavShapes.Pill)
+            .then(
+                if (active) Modifier.background(activeBrush)
+                else Modifier.background(tokens.overlayGlassFill)
+            )
+            .liquidGlassSheen(cornerRadius = 20.dp, isLight = false)
+            .then(
+                if (active) Modifier.border(1.2.dp, activeTint.copy(alpha = 0.88f), PranavShapes.Pill)
+                else Modifier.border(1.dp, colors.glassHighlightBorder, PranavShapes.Pill)
+            )
             .pointerInput(motion.isReduced) {
                 detectTapGestures(
                     onPress = {

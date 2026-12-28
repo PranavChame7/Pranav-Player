@@ -597,8 +597,8 @@ class PranavCoreTests {
     fun phase4NavigationEngineFallbackGesturesMusicTabsAndSettingsSearchWork() {
         // 4 bottom destinations: Videos, Music, Playlists, More
         assertEquals(listOf("Videos", "Music", "Playlists", "More"), MainDestination.entries.map { it.label })
-        // 2 video sub-tabs: Folders, All Videos
-        assertEquals(listOf("Folders", "All Videos"), VideoSubTab.entries.map { it.label })
+        // 4 video sub-tabs tailored for local folders, TV shows, downloaded movies & all videos
+        assertEquals(listOf("Folders", "Shows", "Downloads", "All"), VideoSubTab.entries.map { it.label })
         // 4 music sub-tabs in spec order: Songs, Albums, Artists, Folders
         assertEquals(listOf("Songs", "Albums", "Artists", "Folders"), MusicSubTab.entries.map { it.label })
         assertEquals("A", letterBubbleFor("aurora"))

@@ -80,10 +80,15 @@ import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import androidx.compose.material.icons.rounded.Folder
 import com.pranavplayer.app.core.ui.components.LiquidSegmentedPill
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Movie
 
 enum class VideoSubTab(val label: String, val labelRes: Int) {
     FOLDERS("Folders", R.string.tab_folders),
-    ALL_VIDEOS("All Videos", R.string.tab_all_videos),
+    SHOWS("Shows", R.string.tab_shows),
+    DOWNLOADS("Downloads", R.string.tab_downloads),
+    ALL_VIDEOS("All", R.string.tab_all_videos),
 }
 
 /**
@@ -231,14 +236,30 @@ fun VideoHomeScreen(
             }
         }
 
-        // Expressive iPhone Liquid Glass Segmented Pill: Folders | All Videos
+        // V10.1 Liquid Glass Pill tailored for Downloaded Movies, Shows & Local Folders
         val foldersLabel = stringResource(VideoSubTab.FOLDERS.labelRes)
-        val allVideosLabel = stringResource(VideoSubTab.ALL_VIDEOS.labelRes)
+        val showsLabel = stringResource(VideoSubTab.SHOWS.labelRes)
+        val downloadsLabel = stringResource(VideoSubTab.DOWNLOADS.labelRes)
+        val allLabel = "All"
         LiquidSegmentedPill(
             items = VideoSubTab.entries,
             selectedItem = activeSubTab,
-            labelOf = { if (it == VideoSubTab.FOLDERS) foldersLabel else allVideosLabel },
-            iconOf = { if (it == VideoSubTab.FOLDERS) Icons.Rounded.Folder else Icons.Rounded.VideoLibrary },
+            labelOf = {
+                when (it) {
+                    VideoSubTab.FOLDERS -> foldersLabel
+                    VideoSubTab.SHOWS -> showsLabel
+                    VideoSubTab.DOWNLOADS -> downloadsLabel
+                    VideoSubTab.ALL_VIDEOS -> allLabel
+                }
+            },
+            iconOf = {
+                when (it) {
+                    VideoSubTab.FOLDERS -> Icons.Rounded.Folder
+                    VideoSubTab.SHOWS -> Icons.Rounded.Tv
+                    VideoSubTab.DOWNLOADS -> Icons.Rounded.Download
+                    VideoSubTab.ALL_VIDEOS -> Icons.Rounded.Movie
+                }
+            },
             onSelect = onSelectSubTab,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
@@ -418,6 +439,143 @@ fun VideoHomeScreen(
                                                 }
                                             }
                                             ListFastScroller(videoListState, videos.size, bubbleLabel, Modifier.align(Alignment.CenterEnd))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    VideoSubTab.SHOWS -> {
+                        val q = uiState.searchQuery.trim()
+                        val filteredShows = remember(uiState.webSeries, q) {
+                            if (q.isBlank()) uiState.webSeries
+                            else uiState.webSeries.filter { s ->
+                                s.showName.contains(q, ignoreCase = true) ||
+                                    s.episodes.any { it.displayName.contains(q, ignoreCase = true) }
+                            }
+                        }
+                        if (uiState.isLoading && uiState.allVideos.isEmpty()) {
+                            VideoHomeLoadingSkeleton()
+                        } else if (filteredShows.isEmpty()) {
+                            EmptyStateView(
+                                icon = Icons.Rounded.Tv,
+                                title = if (q.isNotBlank()) "No Matching Shows" else "No Web Series Detected Yet",
+                                subtitle = "Downloaded episodes with S01E01 / Season tags group here automatically with Resume Episode and Skip Intro.",
+                                actionLabel = if (q.isNotBlank()) "Clear Search" else "Scan Again",
+                                onAction = if (q.isNotBlank()) { { onSearchChange("") } } else onRefresh,
+                            )
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(top = 10.dp, bottom = 148.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                item(key = "shows_tab_header") {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "TV Shows & Series",
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            text = "${filteredShows.size} show${if (filteredShows.size == 1) "" else "s"} · ${filteredShows.sumOf { it.totalEpisodes }} episodes",
+                                            style = TabularLabelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                items(filteredShows, key = { "show_tab_${it.showName}" }) { series ->
+                                    SeriesCard(
+                                        series = series,
+                                        onOpenSeries = { onOpenSeries(series) },
+                                        onResumeEpisode = { onPlayVideo(series.resumeEpisode) },
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    VideoSubTab.DOWNLOADS -> {
+                        val downloadVideos = uiState.newDownloads
+                        val movies = remember(uiState.standaloneMovies, downloadVideos) {
+                            val dlKeys = downloadVideos.map { it.mediaKey }.toSet()
+                            uiState.standaloneMovies.filterNot { it.mediaKey in dlKeys }
+                        }
+                        if (uiState.isLoading && uiState.allVideos.isEmpty()) {
+                            VideoHomeLoadingSkeleton()
+                        } else if (downloadVideos.isEmpty() && movies.isEmpty()) {
+                            EmptyStateView(
+                                icon = Icons.Rounded.Download,
+                                title = "No Downloaded Movies Yet",
+                                subtitle = "Movies saved in Internal Storage/Download or Movies appear here automatically with clean titles and one-tap play.",
+                                actionLabel = "Scan Again",
+                                onAction = onRefresh,
+                            )
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(top = 10.dp, bottom = 148.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                if (downloadVideos.isNotEmpty()) {
+                                    item(key = "dl_tab_header") {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "Recent Downloads (${downloadVideos.size})",
+                                                style = MaterialTheme.typography.titleMedium,
+                                            )
+                                            TextButton(onClick = onOpenStorageCleaner) {
+                                                Text("Clean Storage", color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        }
+                                    }
+                                    items(downloadVideos, key = { "dl_tab_${it.mediaKey}" }) { v ->
+                                        Box(Modifier.padding(horizontal = 16.dp)) {
+                                            DetailedVideoRow(
+                                                video = v,
+                                                cleanTitleMode = cleanMode,
+                                                isSelected = v.mediaKey in uiState.selectedMediaKeys,
+                                                selectionMode = uiState.isSelectionMode,
+                                                highlightQuery = uiState.searchQuery,
+                                                onClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onPlayVideo(v) },
+                                                onLongClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onVideoMenu(v) },
+                                                onMoreClick = { onVideoMenu(v) },
+                                            )
+                                        }
+                                    }
+                                }
+                                if (movies.isNotEmpty()) {
+                                    item(key = "dl_movies_header") {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text("Movies Library", style = MaterialTheme.typography.titleMedium)
+                                            Text("${movies.size} movie${if (movies.size == 1) "" else "s"}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    items(movies, key = { "mov_tab_${it.mediaKey}" }) { v ->
+                                        Box(Modifier.padding(horizontal = 16.dp)) {
+                                            DetailedVideoRow(
+                                                video = v,
+                                                cleanTitleMode = cleanMode,
+                                                isSelected = v.mediaKey in uiState.selectedMediaKeys,
+                                                selectionMode = uiState.isSelectionMode,
+                                                highlightQuery = uiState.searchQuery,
+                                                onClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onPlayVideo(v) },
+                                                onLongClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onVideoMenu(v) },
+                                                onMoreClick = { onVideoMenu(v) },
+                                            )
                                         }
                                     }
                                 }

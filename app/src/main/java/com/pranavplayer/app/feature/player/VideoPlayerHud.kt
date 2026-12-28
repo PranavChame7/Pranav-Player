@@ -109,12 +109,27 @@ import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlin.math.abs
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ClosedCaption
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.ui.draw.clip
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
+import com.pranavplayer.app.core.ui.theme.LocalPranavColors
+import androidx.compose.material.icons.rounded.Bedtime
+import com.pranavplayer.app.core.ui.components.LiquidLevelCapsule
 
 /**
- * Clean Phase 4 Video Player Controls Overlay:
- * - Center: Play/Pause and ±10s skips.
- * - Bottom: Seekbar with preview frame + ONLY Lock, Subtitles, Speed, Aspect, and More visible.
- * - Engine choice, Pop-Up, Enhance, Chapters, Sleep Timer, and Rotate live inside More.
+ * V10 iPhone Liquid Glass + MX Player Cinema HUD:
+ * - Top translucent frosted glass bar: Back, Title + codec/quality pills, Enhance, Decoder, Clear Voice, Pop-Up, PiP, More.
+ * - Center: -10s | Glowing Aurora Halo Play/Pause | +10s.
+ * - Bottom frosted glass bar: Aurora gradient seekbar + Lock, Audio & Subs, Speed, EQ, Bookmark, A-B Loop, Snapshot, Fit, Rotate, Next Ep.
  */
 @Composable
 internal fun VideoPlayerControlsHud(
@@ -122,6 +137,20 @@ internal fun VideoPlayerControlsHud(
     isLocked: Boolean,
     isLandscape: Boolean,
     mediaTitle: String,
+    resolutionLabel: String? = null,
+    decoderBadge: String = "AUTO",
+    audioCodecLabel: String? = null,
+    isHdrVideo: Boolean = false,
+    isEnhanceActive: Boolean = false,
+    isClearVoiceActive: Boolean = false,
+    isEqActive: Boolean = false,
+    isAbLoopActive: Boolean = false,
+    canOpenPopup: Boolean = true,
+    hasNextVideo: Boolean = false,
+    showEdgeSliders: Boolean = false,
+    brightnessPercent: Int = 50,
+    volumePercent: Int = 60,
+    isSleepTimerActive: Boolean = false,
     isPlaying: Boolean,
     currentPosMs: Long,
     safeDurationMs: Long,
@@ -149,8 +178,21 @@ internal fun VideoPlayerControlsHud(
     onEnterPip: () -> Unit,
     onOpenMore: () -> Unit,
     onRotate: () -> Unit,
+    onOpenEnhance: () -> Unit = onOpenMore,
+    onOpenDecoder: () -> Unit = onOpenMore,
+    onToggleClearVoice: () -> Unit = onOpenMore,
+    onLaunchPopup: () -> Unit = onEnterPip,
+    onOpenEq: () -> Unit = onOpenMore,
+    onOpenBookmarks: () -> Unit = onOpenMore,
+    onCycleAbLoop: () -> Unit = onOpenMore,
+    onSnapshot: () -> Unit = onOpenMore,
+    onPlayNextVideo: (() -> Unit)? = null,
+    onBrightnessPercentChanged: ((Float) -> Unit)? = null,
+    onVolumePercentChanged: ((Float) -> Unit)? = null,
+    onOpenSleepTimer: () -> Unit = onOpenMore,
 ) {
     val tokens = LocalPranavTokens.current
+    val colors = LocalPranavColors.current
 
     AnimatedVisibility(visible = visible, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
         if (isLocked) {
@@ -164,7 +206,7 @@ internal fun VideoPlayerControlsHud(
                         .clickable(onClick = onUnlock),
                     shape = CircleShape,
                     color = tokens.overlayGlassFill,
-                    border = BorderStroke(1.dp, tokens.overlayGlassBorder),
+                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
                 ) {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.LockOpen, "Unlock screen", tint = tokens.overlayText, modifier = Modifier.size(20.dp))
@@ -174,41 +216,157 @@ internal fun VideoPlayerControlsHud(
                 }
             }
         } else {
-            val hSafePad = if (isLandscape) 20.dp else 12.dp
+            val hSafePad = if (isLandscape) 16.dp else 10.dp
             Box(Modifier.fillMaxSize()) {
-                // Top bar: Back + Clean Title + Rotate (quiet chrome)
-                Row(
+                // Top Liquid Glass Bar
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(tokens.overlayScrimTop, Color.Transparent)))
                         .statusBarsPadding()
                         .displayCutoutPadding()
-                        .padding(horizontal = hSafePad, vertical = 8.dp)
-                        .heightIn(min = 56.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = hSafePad, vertical = 8.dp),
                 ) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(PranavSpace.MinTouchTarget)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = tokens.overlayText)
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(PranavShapes.Pill)
+                            .liquidGlassSheen(cornerRadius = 20.dp, isLight = false),
+                        shape = PranavShapes.Pill,
+                        color = Color(0x990A0D14),
+                        border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ModernGlassIconButton(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                onClick = onBack,
+                                size = 42.dp,
+                                iconSize = 20.dp,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = mediaTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = tokens.overlayText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                ) {
+                                    if (!resolutionLabel.isNullOrBlank()) {
+                                        HudSpecChip(if (isHdrVideo) "$resolutionLabel HDR" else resolutionLabel)
+                                    }
+                                    HudSpecChip("Media3")
+                                    HudSpecChip(decoderBadge)
+                                    if (!audioCodecLabel.isNullOrBlank() && audioCodecLabel != "-") {
+                                        HudSpecChip(audioCodecLabel)
+                                    }
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            ) {
+                                if (isLandscape) {
+                                    ModernGlassPillButton(
+                                        label = "Enhance",
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        active = isEnhanceActive,
+                                        onClick = onOpenEnhance,
+                                    )
+                                    ModernGlassPillButton(
+                                        label = decoderBadge,
+                                        active = decoderBadge == "SW",
+                                        onClick = onOpenDecoder,
+                                    )
+                                    ModernGlassPillButton(
+                                        label = "Clear Voice",
+                                        icon = Icons.Rounded.RecordVoiceOver,
+                                        active = isClearVoiceActive,
+                                        onClick = onToggleClearVoice,
+                                    )
+                                    if (canOpenPopup) {
+                                        ModernGlassIconButton(
+                                            icon = Icons.Rounded.PictureInPicture,
+                                            contentDescription = "Pop-Up floating video",
+                                            onClick = onLaunchPopup,
+                                            size = 42.dp,
+                                            iconSize = 19.dp,
+                                        )
+                                    }
+                                    ModernGlassIconButton(
+                                        icon = Icons.Rounded.PictureInPictureAlt,
+                                        contentDescription = "Picture-in-Picture",
+                                        onClick = onEnterPip,
+                                        size = 42.dp,
+                                        iconSize = 19.dp,
+                                    )
+                                } else {
+                                    ModernGlassIconButton(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Picture Enhance",
+                                        active = isEnhanceActive,
+                                        onClick = onOpenEnhance,
+                                        size = 42.dp,
+                                        iconSize = 19.dp,
+                                    )
+                                    ModernGlassPillButton(
+                                        label = decoderBadge,
+                                        active = decoderBadge == "SW",
+                                        onClick = onOpenDecoder,
+                                    )
+                                }
+                                ModernGlassIconButton(
+                                    icon = Icons.Rounded.MoreVert,
+                                    contentDescription = "More tools",
+                                    onClick = onOpenMore,
+                                    size = 42.dp,
+                                    iconSize = 20.dp,
+                                )
+                            }
+                        }
                     }
-                    Text(
-                        text = mediaTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.overlayText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                }
+
+                // V10.2 MX + VLC Edge Liquid Glass Brightness (Left) & Volume/200% Boost (Right) Capsules
+                if (showEdgeSliders) {
+                    LiquidLevelCapsule(
+                        isVolume = false,
+                        percent = brightnessPercent,
+                        onDragPercent = onBrightnessPercentChanged,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .displayCutoutPadding()
+                            .padding(start = 16.dp),
                     )
-                    ModernGlassIconButton(
-                        icon = Icons.Rounded.ScreenRotation,
-                        contentDescription = "Rotate orientation",
-                        onClick = onRotate,
-                        size = PranavSpace.MinTouchTarget,
-                        iconSize = 20.dp,
+                    LiquidLevelCapsule(
+                        isVolume = true,
+                        percent = volumePercent,
+                        onDragPercent = onVolumePercentChanged,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .displayCutoutPadding()
+                            .padding(end = 16.dp),
                     )
                 }
 
-                // Center: -10s | Play/Pause | +10s
+                // Center: -10s | Glowing Aurora Halo Play/Pause | +10s
                 Row(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 44.dp else 28.dp),
@@ -219,13 +377,22 @@ internal fun VideoPlayerControlsHud(
                         isForward = false,
                         onClick = { onStepSeek(-doubleTapSeekSeconds * 1000L) },
                     )
-                    MorphingPlayPauseButton(
-                        isPlaying = isPlaying,
-                        onClick = onTogglePlayPause,
-                        buttonSize = 68.dp,
-                        containerColor = tokens.overlayGlassFill,
-                        iconColor = tokens.overlayText,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .border(2.2.dp, colors.accentGradient, CircleShape)
+                            .padding(3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MorphingPlayPauseButton(
+                            isPlaying = isPlaying,
+                            onClick = onTogglePlayPause,
+                            buttonSize = 68.dp,
+                            containerColor = Color(0xA60A0D14),
+                            iconColor = tokens.overlayText,
+                        )
+                    }
                     SkipStepGlassButton(
                         seconds = doubleTapSeekSeconds,
                         isForward = true,
@@ -233,7 +400,7 @@ internal fun VideoPlayerControlsHud(
                     )
                 }
 
-                // Bottom bar: Seekbar + ONLY Lock, Subtitles, Speed, Aspect, More
+                // Bottom Liquid Glass Bar: Seekbar + Rich MX/iOS Glass Action Row
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -249,7 +416,7 @@ internal fun VideoPlayerControlsHud(
                             onClick = onResetZoom,
                             shape = PranavShapes.Pill,
                             color = tokens.overlayGlassFill,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                            border = BorderStroke(1.dp, colors.accentCyan.copy(alpha = 0.72f)),
                             modifier = Modifier.padding(bottom = 6.dp),
                         ) {
                             Text(
@@ -262,8 +429,12 @@ internal fun VideoPlayerControlsHud(
                         }
                     }
 
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(FormatUtils.formatDuration(currentPosMs), style = TabularLabelSmall, color = tokens.overlayText)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(FormatUtils.formatDuration(currentPosMs), style = TabularLabelSmall, color = tokens.overlayText, fontWeight = FontWeight.SemiBold)
                         GlowingVideoSeekbar(
                             positionMs = currentPosMs,
                             durationMs = safeDurationMs,
@@ -283,98 +454,158 @@ internal fun VideoPlayerControlsHud(
                             },
                             style = TabularLabelSmall,
                             color = tokens.overlayMutedText,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clickable(onClick = onToggleRemainingTime)
                                 .padding(vertical = 8.dp),
                         )
                     }
 
-                    // Phase 4 Bottom Bar: Lock, Subtitles, Audio, Speed, Aspect, PiP, More
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            .padding(top = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        ModernGlassIconButton(
-                            icon = Icons.Rounded.Lock,
-                            contentDescription = "Lock controls",
-                            onClick = onLock,
-                            size = PranavSpace.MinTouchTarget,
-                            iconSize = 20.dp,
-                        )
-                        if (isLandscape) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ModernGlassIconButton(
+                                icon = Icons.Rounded.Lock,
+                                contentDescription = "Lock controls",
+                                onClick = onLock,
+                                size = 44.dp,
+                                iconSize = 19.dp,
+                            )
                             ModernGlassPillButton(
-                                label = "Subtitles",
-                                icon = Icons.Rounded.Subtitles,
+                                label = if (isLandscape) "Audio & Subs" else "Subs",
+                                icon = Icons.Rounded.ClosedCaption,
                                 onClick = onOpenSubtitles,
                             )
+                            if (!isLandscape) {
+                                ModernGlassIconButton(
+                                    icon = Icons.Rounded.Audiotrack,
+                                    contentDescription = "Audio tracks",
+                                    onClick = onOpenAudio,
+                                    size = 44.dp,
+                                    iconSize = 19.dp,
+                                )
+                            }
                             ModernGlassPillButton(
-                                label = "Audio",
-                                icon = Icons.Rounded.Audiotrack,
-                                onClick = onOpenAudio,
+                                label = "${formatPlaybackSpeed(playbackSpeed)}×",
+                                active = abs(playbackSpeed - 1f) > 0.02f,
+                                onClick = onOpenSpeed,
                             )
-                        } else {
-                            ModernGlassIconButton(
-                                icon = Icons.Rounded.Subtitles,
-                                contentDescription = "Subtitles",
-                                onClick = onOpenSubtitles,
-                                size = PranavSpace.MinTouchTarget,
-                                iconSize = 20.dp,
+                            ModernGlassPillButton(
+                                label = "EQ",
+                                icon = Icons.Rounded.Equalizer,
+                                active = isEqActive,
+                                onClick = onOpenEq,
                             )
-                            ModernGlassIconButton(
-                                icon = Icons.Rounded.Audiotrack,
-                                contentDescription = "Audio tracks",
-                                onClick = onOpenAudio,
-                                size = PranavSpace.MinTouchTarget,
-                                iconSize = 20.dp,
-                            )
+                            if (isLandscape) {
+                                ModernGlassIconButton(
+                                    icon = Icons.Rounded.BookmarkBorder,
+                                    contentDescription = "Chapters & Bookmarks",
+                                    onClick = onOpenBookmarks,
+                                    size = 44.dp,
+                                    iconSize = 19.dp,
+                                )
+                                ModernGlassPillButton(
+                                    label = "A-B",
+                                    icon = Icons.Rounded.Repeat,
+                                    active = isAbLoopActive,
+                                    onClick = onCycleAbLoop,
+                                )
+                                ModernGlassIconButton(
+                                    icon = Icons.Rounded.CameraAlt,
+                                    contentDescription = "Capture snapshot",
+                                    onClick = onSnapshot,
+                                    size = 44.dp,
+                                    iconSize = 19.dp,
+                                )
+                            }
                         }
-                        ModernGlassPillButton(
-                            label = "${formatPlaybackSpeed(playbackSpeed)}×",
-                            active = abs(playbackSpeed - 1f) > 0.02f,
-                            onClick = onOpenSpeed,
-                        )
-                        if (isLandscape) {
+
+                        Spacer(Modifier.width(8.dp))
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             ModernGlassPillButton(
                                 label = aspectRatioMode.label,
                                 icon = Icons.Rounded.AspectRatio,
                                 onClick = onCycleAspect,
                             )
-                            ModernGlassPillButton(
-                                label = "PiP",
-                                icon = Icons.Rounded.PictureInPictureAlt,
-                                onClick = onEnterPip,
-                            )
-                        } else {
                             ModernGlassIconButton(
-                                icon = Icons.Rounded.AspectRatio,
-                                contentDescription = "Aspect ratio: ${aspectRatioMode.label}",
-                                onClick = onCycleAspect,
-                                size = PranavSpace.MinTouchTarget,
-                                iconSize = 20.dp,
+                                icon = Icons.Rounded.ScreenRotation,
+                                contentDescription = "Rotate orientation",
+                                onClick = onRotate,
+                                size = 44.dp,
+                                iconSize = 19.dp,
                             )
-                            ModernGlassIconButton(
-                                icon = Icons.Rounded.PictureInPictureAlt,
-                                contentDescription = "Picture-in-Picture",
-                                onClick = onEnterPip,
-                                size = PranavSpace.MinTouchTarget,
-                                iconSize = 20.dp,
-                            )
+                            if (hasNextVideo && onPlayNextVideo != null) {
+                                Surface(
+                                    onClick = onPlayNextVideo,
+                                    shape = PranavShapes.Pill,
+                                    color = Color.Transparent,
+                                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                                    shadowElevation = 6.dp,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .background(colors.accentGradient)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            text = "Next Ep",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            } else {
+                                ModernGlassIconButton(
+                                    icon = Icons.Rounded.Bedtime,
+                                    contentDescription = "Sleep Timer",
+                                    active = isSleepTimerActive,
+                                    onClick = onOpenSleepTimer,
+                                    size = 44.dp,
+                                    iconSize = 19.dp,
+                                )
+                            }
                         }
-                        ModernGlassIconButton(
-                            icon = Icons.Rounded.MoreVert,
-                            contentDescription = "More tools",
-                            onClick = onOpenMore,
-                            size = PranavSpace.MinTouchTarget,
-                            iconSize = 20.dp,
-                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HudSpecChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color.White.copy(alpha = 0.11f),
+        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.20f)),
+    ) {
+        Text(
+            text = text,
+            style = TabularLabelSmall,
+            color = Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            maxLines = 1,
+        )
     }
 }
 
@@ -677,10 +908,14 @@ internal fun MovieFinishedActionOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(PranavShapes.Card)
+                .liquidGlassSheen(cornerRadius = 18.dp, isLight = false),
             shape = PranavShapes.Card,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = LocalPranavColors.current.glassElevatedFill,
+            border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
+            shadowElevation = 14.dp,
         ) {
             Column(
                 modifier = Modifier
@@ -791,41 +1026,62 @@ internal fun QuickSubtitleControlBar(
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalPranavTokens.current
+    val colors = LocalPranavColors.current
+    val formattedDelay = remember(subtitleDelayMs) {
+        when {
+            subtitleDelayMs == 0L -> "0.0s"
+            subtitleDelayMs % 100L == 0L -> "%+.1fs".format(subtitleDelayMs / 1000.0)
+            else -> "%+dms".format(subtitleDelayMs)
+        }
+    }
     Surface(
-        modifier = modifier,
+        modifier = modifier
+            .clip(PranavShapes.Pill)
+            .liquidGlassSheen(cornerRadius = 20.dp, isLight = false),
         shape = PranavShapes.Pill,
-        color = tokens.overlayGlassFill.copy(alpha = 0.88f),
-        border = BorderStroke(
-            1.dp,
-            if (isAdjustMode) MaterialTheme.colorScheme.primary else tokens.overlayGlassBorder,
-        ),
+        color = Color(0x9E0A0D14),
+        border = if (isAdjustMode) {
+            BorderStroke(1.2.dp, colors.accentCyan)
+        } else {
+            BorderStroke(1.dp, colors.glassHighlightBorder)
+        },
+        shadowElevation = 6.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            IconButton(
-                onClick = { onStepDelay(-50L) },
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(Icons.Rounded.Remove, "Subtitle delay -50ms", tint = tokens.overlayText, modifier = Modifier.size(18.dp))
-            }
             Text(
-                text = "Sub %+dms".format(subtitleDelayMs),
+                text = "-0.5s",
                 style = TabularLabelSmall,
-                color = if (subtitleDelayMs != 0L) MaterialTheme.colorScheme.primary else tokens.overlayText,
+                color = tokens.overlayMutedText,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
+                    .clip(PranavShapes.Pill)
+                    .clickable { onStepDelay(-500L) }
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
+            Text(
+                text = formattedDelay,
+                style = TabularLabelSmall,
+                color = if (subtitleDelayMs != 0L) colors.accentCyan else tokens.overlayText,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(PranavShapes.Pill)
                     .clickable(onClick = onResetDelay)
                     .padding(horizontal = 6.dp, vertical = 6.dp),
             )
-            IconButton(
-                onClick = { onStepDelay(50L) },
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(Icons.Rounded.Add, "Subtitle delay +50ms", tint = tokens.overlayText, modifier = Modifier.size(18.dp))
-            }
+            Text(
+                text = "+0.5s",
+                style = TabularLabelSmall,
+                color = tokens.overlayMutedText,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(PranavShapes.Pill)
+                    .clickable { onStepDelay(500L) }
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
             Surface(
                 onClick = onToggleAdjustMode,
                 shape = PranavShapes.Pill,

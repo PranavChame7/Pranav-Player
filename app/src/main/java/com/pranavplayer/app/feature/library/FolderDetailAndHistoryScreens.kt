@@ -88,6 +88,16 @@ import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import com.pranavplayer.app.core.ui.components.MediaThumbnail
+import com.pranavplayer.app.core.ui.motion.pressTilt3D
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
+import com.pranavplayer.app.core.ui.theme.LocalPranavTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -361,12 +371,63 @@ fun SeriesDetailScreen(
             EmptyStateView(Icons.Rounded.Tv, "Series Not Found", "Episodes for this show are no longer available.", "Back", onBack, modifier = Modifier.padding(padding))
             return@Scaffold
         }
+        val colors = LocalPranavColors.current
+        val tokens = LocalPranavTokens.current
+        val watchedFraction = if (series.totalEpisodes > 0) (series.watchedCount.toFloat() / series.totalEpisodes.toFloat()).coerceIn(0f, 1f) else 0f
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item(key = "resume_banner") {
-                Button(onClick = { onPlayEpisode(series.resumeEpisode) }, modifier = Modifier.fillMaxWidth(), shape = PranavShapes.Card) {
-                    Icon(Icons.Rounded.PlayArrow, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Resume ${series.resumeLabel}")
+            item(key = "show_hero_banner") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressTilt3D(maxTiltDeg = 4f)
+                        .clip(PranavShapes.Card)
+                        .clickable { onPlayEpisode(series.resumeEpisode) },
+                    shape = PranavShapes.Card,
+                    color = colors.glassCardFill,
+                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                    shadowElevation = 10.dp,
+                ) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                        MediaThumbnail(series.posterUri, showName, Modifier.fillMaxSize(), customImagePath = series.customThumbnailPath)
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent, Color.Black.copy(alpha = 0.90f))
+                                    )
+                                )
+                        )
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(showName, style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${series.seasons.size} season${if (series.seasons.size == 1) "" else "s"} · ${series.watchedCount} / ${series.totalEpisodes} episodes watched",
+                                style = TabularLabelSmall,
+                                color = Color.White.copy(alpha = 0.80f),
+                            )
+                            Box(Modifier.fillMaxWidth().height(3.5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.24f))) {
+                                Box(Modifier.fillMaxWidth(watchedFraction.coerceAtLeast(0.03f)).fillMaxHeight().clip(CircleShape).background(colors.accentGradient))
+                            }
+                            Surface(
+                                onClick = { onPlayEpisode(series.resumeEpisode) },
+                                shape = PranavShapes.Pill,
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                            ) {
+                                Row(
+                                    modifier = Modifier.background(colors.accentGradient).padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    Text("Resume ${series.resumeLabel}", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (seasons.size > 1) {
@@ -380,16 +441,27 @@ fun SeriesDetailScreen(
             }
             items(seasonEpisodes, key = { it.mediaKey }) { ep ->
                 val meta = listOfNotNull(ep.episodePill ?: "Episode", ep.resolutionBadge, ep.videoCodecBadge, FormatUtils.formatFileSize(ep.sizeBytes)).joinToString(" · ")
-                Surface(modifier = Modifier.fillMaxWidth().clip(PranavShapes.Card).clickable { onPlayEpisode(ep) }, shape = PranavShapes.Card, color = MaterialTheme.colorScheme.surfaceContainer, border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressTilt3D(maxTiltDeg = 3f)
+                        .clip(PranavShapes.Card)
+                        .liquidGlassSheen(cornerRadius = 18.dp, isLight = tokens.isLightTheme)
+                        .clickable { onPlayEpisode(ep) },
+                    shape = PranavShapes.Card,
+                    color = colors.glassCardFill,
+                    border = BorderStroke(1.dp, colors.glassHighlightBorder),
+                    shadowElevation = 4.dp,
+                ) {
                     Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        VideoThumbnailBox(video = ep, modifier = Modifier.width(124.dp), showBadges = false)
+                        VideoThumbnailBox(video = ep, modifier = Modifier.width(126.dp), showBadges = false)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(ep.effectiveTitle(cleanTitleMode), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(meta, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (ep.isWatched) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(14.dp))
-                                    Text("Watched", style = TabularLabelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                    Icon(Icons.Rounded.CheckCircle, null, tint = colors.badgeNew, modifier = Modifier.size(14.dp))
+                                    Text("Watched", style = TabularLabelSmall, color = colors.badgeNew, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

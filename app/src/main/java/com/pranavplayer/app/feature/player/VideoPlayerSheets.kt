@@ -109,6 +109,7 @@ import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.DspSettings
 import com.pranavplayer.core.nativebridge.EqPreset
 import com.pranavplayer.core.nativebridge.SubtitleCue
+import com.pranavplayer.app.core.ui.shaders.liquidGlassSheen
 
 enum class ActivePlayerSheet {
     NONE, DECODER, AUDIO_AND_SUBS, DSP_EQ, SPEED, TOOLS, CHAPTERS_BOOKMARKS, COLOR_FILTERS, SLEEP_TIMER,
@@ -152,9 +153,9 @@ fun AdaptivePlayerSheet(
                         )
                     },
                 shape = PranavShapes.SideSheet,
-                color = tokens.overlayGlassFill.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, tokens.overlayGlassBorder),
-                shadowElevation = 10.dp,
+                color = Color(0xE00A0D14),
+                border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
+                shadowElevation = 16.dp,
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
@@ -169,7 +170,7 @@ fun AdaptivePlayerSheet(
             }
         }
     } else {
-        ModalBottomSheet(onDismissRequest = onDismiss, shape = PranavShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        ModalBottomSheet(onDismissRequest = onDismiss, shape = PranavShapes.Sheet, containerColor = LocalPranavColors.current.glassElevatedFill) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

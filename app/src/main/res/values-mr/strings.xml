@@ -15,6 +15,8 @@
     <string name="nav_playlists">प्लेलिस्ट</string>
     <string name="nav_more">अधिक</string>
     <string name="tab_folders">फोल्डर</string>
+    <string name="tab_shows">शो</string>
+    <string name="tab_downloads">डाउनलोड्स</string>
     <string name="tab_all_videos">सर्व व्हिडिओ</string>
     <string name="tab_songs">गाणी</string>
     <string name="tab_albums">अल्बम</string>

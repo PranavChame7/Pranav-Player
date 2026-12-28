@@ -142,6 +142,7 @@ import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.ui.draw.shadow
 
 fun Modifier.shimmerPlaceholder(): Modifier = composed {
     val colors = LocalPranavColors.current
@@ -459,29 +460,32 @@ fun ResumeLastVideoFab(
     ) {
         if (video != null) {
             val haptics = LocalHapticFeedback.current
-            ExtendedFloatingActionButton(
-                expanded = expanded,
+            val colors = LocalPranavColors.current
+            Surface(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick(video)
                 },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(18.dp),
-                icon = { Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume") },
-                text = {
-                    Column {
-                        Text(stringResource(R.string.action_resume), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        Text(
-                            text = video.effectiveTitle(cleanTitleMode),
-                            style = TabularLabelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.width(124.dp),
-                        )
-                    }
-                },
-            )
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = BorderStroke(1.2.dp, colors.glassHighlightBorder),
+                shadowElevation = 12.dp,
+                modifier = Modifier.size(58.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.accentGradient),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "${stringResource(R.string.action_resume)} ${video.effectiveTitle(cleanTitleMode)}",
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
         }
     }
 }

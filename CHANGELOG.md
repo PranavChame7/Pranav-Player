@@ -1,3 +1,37 @@
+## v10.2.0 (versionCode 102) — Enhanced MX + VLC + iPhone Liquid Glass Cinema Player
+
+- **MX + VLC Segmented Glass Edge Sliders (`InteractiveControls.kt`, `VideoPlayerHud.kt`, `VideoPlayerScreen.kt`):**
+  - Redesigned `LiquidLevelCapsule` into an 18-tick frosted Liquid Glass meter with specular rim highlights, Sun/Speaker icons, and warm Aurora Ember orange-coral boost ticks above 100% (up to 200% Rust DSP boost).
+  - Pinned live draggable Brightness (left edge) and Volume / 200% Boost (right edge) glass capsules onto the landscape Cinema HUD (auto-hiding cleanly with the HUD and never duplicating during swipe gestures).
+- **Glowing Liquid Glass Player Controls & Quick Subtitle Pill (`InteractiveControls.kt`, `VideoPlayerHud.kt`, `VideoPlayerScreen.kt`, `VideoPlayerSheets.kt`):**
+  - Upgraded `ModernGlassPillButton` and `ModernGlassIconButton` with `liquidGlassSheen`, top-lit specular borders, and vibrant Aurora Ember gradient washes when active (**Enhance**, **Clear Voice**, **EQ**, **SW**, **A-B Loop**, **Sleep Timer**).
+  - Added a persistent soft thumb glow on `GlowingVideoSeekbar`, sleek `-0.5s · 0.0s · +0.5s` frosted quick subtitle sync pill positioned cleanly beneath the top glass capsule (`top = 76.dp`), balanced standalone-movie bottom-right **Sleep Timer** shortcut when no `Next Ep` is present, and unified frosted Liquid Glass styling across all landscape side-sheets, bottom sheets, scrub preview card, and movie-finished overlay.
+
+## v10.1.0 (versionCode 101) — Unified Liquid Glass UI for Downloaded Movies, Shows & Music
+
+- **Dedicated Shows Hub & Movies/Downloads Split (`VideoHomeScreen.kt`, `VideoItemCards.kt`, `FolderDetailAndHistoryScreens.kt`):**
+  - Expanded the top Videos Liquid Glass pill to 4 responsive tabs: **Folders | Shows | Downloads | All** (auto-compact layout so all 4 tabs stay crisp on any phone width).
+  - **Shows Tab & Series Detail:** Lists every detected TV show / web series with season count, episode progress bar, and glowing Aurora Ember **Resume SxxExx** button; `SeriesDetailScreen` upgraded with a full-bleed Liquid Glass Show Hero Banner and frosted glass episode cards.
+  - **Downloads Tab:** Combines **Recent Downloads** (Chrome downloads newest-first + Clean Storage shortcut) and **Movies Library** in one dedicated movie hub.
+- **Music Library & Now Playing Liquid Glass Redesign (`MusicLibraryScreen.kt`, `NowPlayingScreen.kt`):**
+  - Replaced flat tabs in `MusicLibraryScreen` with the matching 4-segment Aurora Ember `LiquidSegmentedPill` (**Songs | Albums | Artists | Folders**).
+  - Added an Apple Music-inspired **Shuffle All / Play All** Liquid Glass quick-action deck at the top of Songs, live `coverflow3D` + `pressTilt3D` on Featured Albums, and frosted glass track/album/artist/folder rows with live `AnimatedEqualizerBars` on the currently playing track.
+  - Upgraded `NowPlayingScreen` with `MidnightBackground`, dual-tone `MusicVisualizerCanvas`, prismatic glass artwork frame, and frosted Liquid Glass quality & collapse pills.
+
+## v10.0.0 (versionCode 100) — MX Player + iPhone Liquid Glass Redesign & Full Cinema HUD
+
+- **MX Player + iPhone Liquid Glass Home Redesign (`VideoHomeScreen.kt`, `VideoItemCards.kt`, `InteractiveControls.kt`, `CommonComponents.kt`, `PranavNavGraph.kt`):**
+  - Added the 3-segment glowing Aurora Ember Liquid Glass pill bar: **Folders | All Videos | Downloads** (with a dedicated `Downloads` tab showing Chrome-downloaded movies newest-first + Clean Storage shortcut).
+  - Upgraded the header icon to the signature rounded orange-to-coral gradient Play badge (preserving Stealth Vault 1.5s hold & triple-tap unlock).
+  - Redesigned the **Continue Watching** hero into a full-bleed widescreen cinema card with frosted quality & remaining pills, centered frosted glass Play circle, overlaid tabular `position / duration` counter, and glowing Aurora Ember progress bar.
+  - Replaced the boxy FAB with the iconic MX Player glowing Aurora Ember circular Resume Play FAB above the floating iPhone Liquid Glass bottom navigation dock.
+- **V10 Liquid Glass Cinema Player HUD (`VideoPlayerHud.kt`, `VideoPlayerScreen.kt`):**
+  - Wrapped the top bar in a frosted Liquid Glass capsule with circular Back button, Outfit title, compact codec/resolution/decoder pills (`1080p`, `Media3`, `HW+`, audio codec), plus one-tap **Enhance**, **Decoder**, **Clear Voice**, **Pop-Up**, **PiP**, and **More** controls.
+  - Added a glowing Aurora Ember halo ring around the center Play/Pause glass button alongside `-10s` / `+10s` frosted glass controls.
+  - Upgraded the bottom HUD with the glowing Aurora seekbar + direct **Lock**, **Audio & Subs**, **Speed**, **EQ**, **Bookmarks**, **A-B Loop**, **Snapshot**, **Fit**, **Rotate**, and gradient **Next Ep** button — all wired to live engine actions.
+- **Flagship Dual Font Pairing & Error-Free CI (`Theme.kt`, `.github/workflows/build.yml`):**
+  - Bundles **Outfit Variable** (display headings) + **Plus Jakarta Sans Variable** (UI body & tabular digits) atomically offline during GitHub Actions builds (`platforms;android-36`, `build-tools;36.0.0`, NDK `27.2.12479018`, 16 KB ELF alignment, zero-Internet hard gate).
+
 ## v9.7.0 (versionCode 97) — Midnight Liquid Glass UI (v8 Spirit + iPhone Liquid Glass + Outfit & Plus Jakarta Sans)
 
 - **Midnight Liquid Glass Aesthetic (`Theme.kt`, `PranavShaders.kt`, `UserPreferences.kt`):** Brought back v8.0.0's deep obsidian `#07080C` backdrop & vibrant dual-tone **Aurora Ember** (`#FF7A00` → `#FF3D71`) gradients as default, elevated with iOS-style frosted translucent glass cards (`glassCardFill`, `glassElevatedFill`), top-lit specular glass rim highlights (`glassHighlightBorder`), and `Modifier.liquidGlassSheen`.
