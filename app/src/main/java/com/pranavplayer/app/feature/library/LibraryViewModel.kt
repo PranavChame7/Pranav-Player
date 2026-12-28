@@ -9,7 +9,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.pranavplayer.app.core.database.BookmarkDao
 import com.pranavplayer.app.core.database.HiddenFolderDao
@@ -35,16 +35,21 @@ import com.pranavplayer.app.core.datastore.UserPreferencesRepository
 import com.pranavplayer.app.core.datastore.VideoFilter
 import com.pranavplayer.app.core.datastore.VideoLayoutMode
 import com.pranavplayer.app.core.datastore.VideoSortField
+import com.pranavplayer.app.core.media.CleanerDuplicateGroup
 import com.pranavplayer.app.core.media.DetailedMediaInfo
 import com.pranavplayer.app.core.media.DirectoryTreeNode
+import com.pranavplayer.app.core.media.DownloadedLibraryHelper
+import com.pranavplayer.core.nativebridge.RustMediaUtils
+import java.io.FileInputStream
 import com.pranavplayer.app.core.media.FolderItem
 import com.pranavplayer.app.core.media.MediaInfoExtractor
 import com.pranavplayer.app.core.media.MediaStoreRepository
 import com.pranavplayer.app.core.media.ScopedStorageActionResult
 import com.pranavplayer.app.core.media.StealthVaultManager
-import com.pranavplayer.app.core.media.ActiveMediaEngine
-import com.pranavplayer.app.core.media.RuntimeEngineCoordinator
+import com.pranavplayer.app.core.media.VaultTransferProgress
 import com.pranavplayer.app.core.media.ThumbnailManager
+import kotlinx.coroutines.flow.flowOn
+import kotlin.math.abs
 import com.pranavplayer.app.core.media.SeriesGroup
 import com.pranavplayer.app.core.media.VideoItem
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -67,25 +72,83 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-sealed interface LibraryEvent {
-    data class Snackbar(val message: String) : LibraryEvent
-    data class LaunchIntentSender(val intentSender: IntentSender, val pendingRenameUri: Uri? = null, val pendingRenameName: String? = null) : LibraryEvent
-    data class ShareVideos(val uris: List<Uri>) : LibraryEvent
-}
-
 @Immutable
 data class MediaInfoDialogState(
     val isLoading: Boolean = false,
     val info: DetailedMediaInfo? = null,
 )
 
+/**
+ * Pure JVM-testable MediaStore pruning guard (Phase 1, 3.3):
+ * - Prunes only MediaStore rows whose real volumeName is known AND currently mounted.
+ * - Never prunes unmounted SD/USB volumes or legacy `"Local"` / blank-volume rows until their volume is known.
+ */
+data class MovedVideoRelocation(
+    val oldRow: VideoPlaybackStateEntity,
+    val newVideo: VideoItem,
+)
+
+object MediaStorePruner {
+    fun selectKeysToPrune(
+        storedRows: List<VideoPlaybackStateEntity>,
+        presentKeys: Set<String>,
+        mountedVolumes: Set<String>,
+    ): List<String> = storedRows.mapNotNull { row ->
+        if (!row.uri.startsWith("content://media/")) return@mapNotNull null
+        if (row.mediaKey in presentKeys) return@mapNotNull null
+        if (row.volumeName.isBlank() || row.folderPath == "Local") return@mapNotNull null
+        if (row.volumeName !in mountedVolumes) return@mapNotNull null
+        row.mediaKey
+    }
+
+    fun findMovedFileRelocations(
+        missingRows: List<VideoPlaybackStateEntity>,
+        presentVideos: List<VideoItem>,
+        existingStoredKeys: Set<String>,
+    ): List<MovedVideoRelocation> {
+        if (missingRows.isEmpty() || presentVideos.isEmpty()) return emptyList()
+        val claimedNewKeys = HashSet<String>()
+        val relocations = mutableListOf<MovedVideoRelocation>()
+        for (row in missingRows) {
+            if (row.displayName.isBlank() || row.sizeBytes <= 0L || row.durationMs <= 0L) continue
+            val matches = presentVideos.filter { v ->
+                v.mediaKey !in existingStoredKeys &&
+                    v.mediaKey !in claimedNewKeys &&
+                    v.displayName.equals(row.displayName, ignoreCase = true) &&
+                    v.sizeBytes == row.sizeBytes &&
+                    abs(v.durationMs - row.durationMs) <= 1_500L
+            }
+            if (matches.size == 1) {
+                val target = matches.first()
+                claimedNewKeys.add(target.mediaKey)
+                relocations.add(MovedVideoRelocation(oldRow = row, newVideo = target))
+            }
+        }
+        return relocations
+    }
+}
+
+sealed interface LibraryEvent {
+    data class Snackbar(val message: String) : LibraryEvent
+    data class LaunchIntentSender(
+        val intentSender: IntentSender,
+        val pendingRenameUri: Uri? = null,
+        val pendingRenameName: String? = null,
+        val pendingMoveToMoviesUri: Uri? = null,
+        val pendingMoveToMoviesKey: String? = null,
+    ) : LibraryEvent
+    data class ShareVideos(val uris: List<Uri>) : LibraryEvent
+}
+
 @Immutable
 data class LibraryUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val hasPermission: Boolean = false,
+    val isPartialVideoAccess: Boolean = false,
     val preferences: UserPreferences = UserPreferences(),
     val continueWatching: List<VideoItem> = emptyList(),
+    val newDownloads: List<VideoItem> = emptyList(),
     val lastPlayedVideo: VideoItem? = null,
     val folders: List<FolderItem> = emptyList(),
     val directoryTree: DirectoryTreeNode = DirectoryTreeNode("", "Storage", emptyList(), emptyList(), 0, 0L, 0, emptyList()),
@@ -109,13 +172,14 @@ data class LibraryUiState(
     fun seriesByName(showName: String): SeriesGroup? =
         webSeries.firstOrNull { it.showName.equals(showName, ignoreCase = true) }
 
+    /** Phase 2 (#5): Only series episodes have auto-play sibling queues; standalone movies never auto-queue unrelated movies. */
     fun orderedSiblingsFor(mediaKey: String): List<VideoItem> {
         val current = allVideos.firstOrNull { it.mediaKey == mediaKey } ?: return emptyList()
         if (current.isSeriesEpisode) {
             val grp = seriesByName(current.showName ?: current.cleanTitle)
             if (grp != null) return grp.episodes
         }
-        return videosInFolder(current.folderPath)
+        return emptyList()
     }
 
     fun nextVideoAfter(mediaKey: String): VideoItem? {
@@ -251,58 +315,102 @@ class LibraryViewModel @Inject constructor(
     private val mediaInfoExtractor: MediaInfoExtractor,
     private val stealthVaultManager: StealthVaultManager,
     private val thumbnailManager: ThumbnailManager,
-    private val engineCoordinator: RuntimeEngineCoordinator,
 ) : ViewModel() {
 
     private val hasPermissionFlow = MutableStateFlow(false)
+    private val isPartialVideoAccessFlow = MutableStateFlow(false)
     private val refreshTrigger = MutableStateFlow(0L)
     private val isRefreshingFlow = MutableStateFlow(false)
     private val searchQueryFlow = MutableStateFlow("")
     private val selectedKeysFlow = MutableStateFlow<Set<String>>(emptySet())
 
+    val vaultTransferProgress: StateFlow<VaultTransferProgress> = stealthVaultManager.transferProgress
+
     private val _mediaInfoState = MutableStateFlow(MediaInfoDialogState())
     val mediaInfoState: StateFlow<MediaInfoDialogState> = _mediaInfoState.asStateFlow()
+
+    private val _duplicateGroups = MutableStateFlow<List<CleanerDuplicateGroup>>(emptyList())
+    val duplicateGroups: StateFlow<List<CleanerDuplicateGroup>> = _duplicateGroups.asStateFlow()
+
+    private val _isScanningDuplicates = MutableStateFlow(false)
+    val isScanningDuplicates: StateFlow<Boolean> = _isScanningDuplicates.asStateFlow()
 
     private val _events = MutableSharedFlow<LibraryEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<LibraryEvent> = _events.asSharedFlow()
 
+    // Phase 2 (#10 & #11): Always observe MediaStore even while music plays, debounced to 1s
     private val rawVideosFlow: StateFlow<List<VideoItem>?> = combine(
         hasPermissionFlow,
         refreshTrigger,
-        engineCoordinator.activeEngine,
-    ) { g, _, engine -> g to (engine == ActiveMediaEngine.MUSIC) }
-        .flatMapLatest { (granted, pausedForMusic) ->
-            when {
-                !granted -> flowOf(null)
-                pausedForMusic && lastLoadedVideos != null -> flowOf(lastLoadedVideos) // Pause only after initial load
-                else -> mediaStoreRepository.observeVideoChanges().debounce(150L).mapLatest {
-                    val list = mediaStoreRepository.queryAllVideos()
-                    lastLoadedVideos = list
-                    if (list.isNotEmpty() && hasFullVideoAccess()) {
-                        runCatching {
-                            val presentKeys = list.map { it.mediaKey }.toHashSet()
-                            val storedKeys = playbackStateDao.getAllMediaStoreKeys()
-                            // Never prune entries belonging to an unmounted SD/USB volume; batch deletes in chunks of 900
-                            val allStored = playbackStateDao.getAllOnce().associateBy { it.mediaKey }
-                            val missing = storedKeys.filter { key ->
-                                if (key in presentKeys) return@filter false
-                                val fp = allStored[key]?.folderPath.orEmpty()
-                                !fp.startsWith("SD(")
-                            }
-                            missing.chunked(900).forEach { batch ->
-                                playbackStateDao.deleteByKeys(batch)
+    ) { g, _ -> g }
+        .flatMapLatest { granted ->
+            if (!granted) flowOf(null)
+            else mediaStoreRepository.observeVideoChanges().debounce(1_000L).mapLatest {
+                val list = mediaStoreRepository.queryAllVideos()
+                if (list.isNotEmpty() && hasFullVideoAccess()) {
+                    runCatching {
+                        val byKey = list.associateBy { it.mediaKey }
+                        val allStored = playbackStateDao.getAllOnce()
+                        val storedByKey = allStored.associateBy { it.mediaKey }
+                        allStored.forEach { row ->
+                            val live = byKey[row.mediaKey] ?: return@forEach
+                            if (row.volumeName.isBlank() || row.folderPath == "Local") {
+                                playbackStateDao.updateVolumeAndFolder(row.mediaKey, live.volumeName, live.folderPath)
                             }
                         }
+                        val mountedVolumes: Set<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runCatching { MediaStore.getExternalVolumeNames(appContext) }.getOrDefault(setOf(MediaStore.VOLUME_EXTERNAL_PRIMARY))
+                        } else {
+                            setOf("external_primary")
+                        }
+                        val missingKeys = MediaStorePruner.selectKeysToPrune(
+                            storedRows = allStored,
+                            presentKeys = byKey.keys,
+                            mountedVolumes = mountedVolumes,
+                        )
+                        // Phase 2 (#19): Match moved files by (displayName + sizeBytes + durationMs) before pruning
+                        val missingRows = missingKeys.mapNotNull { storedByKey[it] }
+                        val relocations = MediaStorePruner.findMovedFileRelocations(
+                            missingRows = missingRows,
+                            presentVideos = list,
+                            existingStoredKeys = storedByKey.keys,
+                        )
+                        val relocatedOldKeys = HashSet<String>()
+                        for (reloc in relocations) {
+                            val old = reloc.oldRow
+                            val nv = reloc.newVideo
+                            playbackStateDao.upsert(
+                                old.copy(
+                                    mediaKey = nv.mediaKey,
+                                    uri = nv.uri.toString(),
+                                    folderPath = nv.folderPath,
+                                    volumeName = nv.volumeName,
+                                    sizeBytes = nv.sizeBytes,
+                                    durationMs = nv.durationMs.takeIf { it > 0L } ?: old.durationMs,
+                                )
+                            )
+                            bookmarkDao.rekeyMediaKey(old.mediaKey, nv.mediaKey)
+                            playlistDao.rekeyMediaKey(old.mediaKey, nv.mediaKey, nv.uri.toString())
+                            watchLogDao.getByKey(old.mediaKey)?.let { wl ->
+                                watchLogDao.upsert(wl.copy(mediaKey = nv.mediaKey, uri = nv.uri.toString()))
+                                watchLogDao.deleteByKey(old.mediaKey)
+                            }
+                            relocatedOldKeys.add(old.mediaKey)
+                        }
+                        val keysToDelete = (missingKeys + relocatedOldKeys).distinct()
+                        keysToDelete.chunked(900).forEach { batch ->
+                            playbackStateDao.deleteByKeys(batch)
+                        }
                     }
-                    isRefreshingFlow.value = false
-                    list
                 }
+                isRefreshingFlow.value = false
+                list
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(15_000L), null)
 
-    @Volatile
-    private var lastLoadedVideos: List<VideoItem>? = null
+    private var cachedTreeSignature: Long = Long.MIN_VALUE
+    private var cachedDirectoryTree: DirectoryTreeNode = DirectoryTreeNode("", "Storage", emptyList(), emptyList(), 0, 0L, 0, emptyList())
 
     private val mergedCore = combine(
         rawVideosFlow,
@@ -323,10 +431,13 @@ class LibraryViewModel @Inject constructor(
                 isFavorite = st.isFavorite,
                 dismissedFromContinueWatching = st.dismissedFromContinueWatching,
                 customThumbnailPath = customThumb,
+                playCount = st.playCount,
+                customTitle = st.customTitle,
+                externalSubtitleUri = st.externalSubtitleUri,
             ) else v.copy(customThumbnailPath = customThumb)
         }.filterNot { it.folderPath in hiddenSet }
         QuadCore(rawVideos == null, visible, prefs, customThumbs)
-    }
+    }.flowOn(Dispatchers.Default)
 
     private data class QuadCore(
         val loading: Boolean,
@@ -335,16 +446,24 @@ class LibraryViewModel @Inject constructor(
         val customThumbs: Map<String, String>,
     )
 
+    private data class UiFlags(
+        val hasPerm: Boolean,
+        val isPartial: Boolean,
+        val isRefreshing: Boolean,
+        val selectedKeys: Set<String>,
+    )
+
     val uiState: StateFlow<LibraryUiState> = combine(
         mergedCore,
         watchLogDao.observeAll(),
         playlistDao.observePlaylistsByType("VIDEO"),
         combine(searchQueryFlow, searchHistoryDao.observeRecent()) { q, r -> q to r },
-        combine(hasPermissionFlow, isRefreshingFlow, selectedKeysFlow) { p, r, s -> Triple(p, r, s) },
+        combine(hasPermissionFlow, isPartialVideoAccessFlow, isRefreshingFlow, selectedKeysFlow) { p, partial, r, s ->
+            UiFlags(p, partial, r, s)
+        },
     ) { core, watchLog, playlists, searchPair, flags ->
         val (loadingRaw, visible, prefs, customThumbs) = core
         val (query, recent) = searchPair
-        val (hasPerm, isRefreshing, selectedKeys) = flags
 
         val continueWatching = visible
             .filter { it.isInProgress && !it.dismissedFromContinueWatching && it.lastPlayedAt > 0L }
@@ -368,15 +487,30 @@ class LibraryViewModel @Inject constructor(
             )
         }.let { LibrarySorter.sortFolders(it, prefs.folderSortField, prefs.folderSortDirection) }
 
+        var treeSig = visible.size.toLong()
+        for (v in visible) {
+            treeSig = treeSig * 31L + v.mediaKey.hashCode() + (if (v.isWatched) 1L else 0L) + v.folderPath.hashCode()
+        }
+        val directoryTree = if (treeSig == cachedTreeSignature) {
+            cachedDirectoryTree
+        } else {
+            LibrarySorter.buildDirectoryTree(visible).also {
+                cachedTreeSignature = treeSig
+                cachedDirectoryTree = it
+            }
+        }
+
         LibraryUiState(
-            isLoading = hasPerm && loadingRaw,
-            isRefreshing = isRefreshing,
-            hasPermission = hasPerm,
+            isLoading = flags.hasPerm && loadingRaw,
+            isRefreshing = flags.isRefreshing,
+            hasPermission = flags.hasPerm,
+            isPartialVideoAccess = flags.isPartial,
             preferences = prefs,
             continueWatching = continueWatching,
+            newDownloads = DownloadedLibraryHelper.selectNewDownloads(visible),
             lastPlayedVideo = lastPlayed,
             folders = folders,
-            directoryTree = LibrarySorter.buildDirectoryTree(visible),
+            directoryTree = directoryTree,
             allVideos = visible,
             filteredVideos = LibrarySorter.applyFilterAndSort(visible, prefs.activeFilter, prefs.videoSort, query),
             webSeries = LibrarySorter.groupWebSeries(visible),
@@ -385,16 +519,33 @@ class LibraryViewModel @Inject constructor(
             playlists = playlists,
             searchQuery = query,
             recentSearches = recent.map { it.query },
-            selectedMediaKeys = selectedKeys.intersect(visible.map { it.mediaKey }.toSet()),
+            selectedMediaKeys = flags.selectedKeys.intersect(visible.map { it.mediaKey }.toSet()),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(15_000L), LibraryUiState())
-
-    fun onPermissionChanged(granted: Boolean) {
-        if (hasPermissionFlow.value != granted) {
-            hasPermissionFlow.value = granted
-            if (granted) refresh()
-        }
     }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(15_000L), LibraryUiState())
+
+    fun onPermissionChanged(granted: Boolean, isPartial: Boolean = false) {
+        val changed = hasPermissionFlow.value != granted || isPartialVideoAccessFlow.value != isPartial
+        hasPermissionFlow.value = granted
+        isPartialVideoAccessFlow.value = isPartial
+        if (changed && granted) refresh()
+    }
+
+    suspend fun resolveExternalVideoMatch(uri: String, displayName: String, sizeBytes: Long): VideoItem? {
+        uiState.value.allVideos.firstOrNull { it.mediaKey == uri || it.uri.toString() == uri }?.let { return it }
+        if (displayName.isNotBlank()) {
+            val cachedMatches = uiState.value.allVideos.filter { it.displayName.equals(displayName, ignoreCase = true) }
+            if (sizeBytes > 0L) {
+                val exact = cachedMatches.filter { it.sizeBytes == sizeBytes }
+                if (exact.size == 1) return exact.first()
+            }
+            if (cachedMatches.size == 1) return cachedMatches.first()
+        }
+        return runCatching { mediaStoreRepository.findMatchingVideo(uri, displayName, sizeBytes) }.getOrNull()
+    }
+
+    fun cancelVaultTransfer() { stealthVaultManager.cancelActiveTransfer() }
 
     suspend fun getLatestResumableVideo(): com.pranavplayer.app.core.database.VideoPlaybackStateEntity? =
         runCatching { playbackStateDao.getLatestPlayed() }.getOrNull()
@@ -538,6 +689,144 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    /** Phase 3: Saves a user-edited display title without touching the filename on disk (pass null/blank to reset). */
+    fun updateCustomTitle(video: VideoItem, newTitle: String?) = viewModelScope.launch(Dispatchers.IO) {
+        ensureStateRow(video)
+        val cleaned = newTitle?.trim()?.takeIf { it.isNotBlank() }
+        playbackStateDao.updateCustomTitle(video.mediaKey, cleaned)
+        _events.emit(LibraryEvent.Snackbar(if (cleaned != null) "Title updated to "$cleaned"" else "Title reset to auto-cleaned name"))
+    }
+
+    /** Phase 3: Permanently pairs an external subtitle file with a movie (remembered across restarts). */
+    fun attachSubtitleToVideo(video: VideoItem, subtitleUri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            appContext.contentResolver.takePersistableUriPermission(
+                subtitleUri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        ensureStateRow(video)
+        playbackStateDao.updateExternalSubtitleUri(video.mediaKey, subtitleUri.toString())
+        val subName = subtitleUri.lastPathSegment?.substringAfterLast('/') ?: "subtitle"
+        _events.emit(LibraryEvent.Snackbar("Attached "$subName" to ${video.effectiveTitle(true)}"))
+    }
+
+    fun clearAttachedSubtitle(video: VideoItem) = viewModelScope.launch(Dispatchers.IO) {
+        playbackStateDao.clearExternalSubtitleUri(video.mediaKey)
+        _events.emit(LibraryEvent.Snackbar("Removed attached subtitle"))
+    }
+
+    /** Phase 3: Moves a downloaded movie into the public Movies/ folder. */
+    fun moveVideoToMovies(video: VideoItem) = viewModelScope.launch {
+        if (video.isInMovies) {
+            _events.emit(LibraryEvent.Snackbar("Already in Movies folder"))
+            return@launch
+        }
+        when (val res = mediaStoreRepository.requestMoveToMovies(video.uri)) {
+            is ScopedStorageActionResult.Success -> {
+                playbackStateDao.updateFolderPath(video.mediaKey, "Movies")
+                refresh()
+                _events.emit(LibraryEvent.Snackbar("Moved to Movies"))
+            }
+            is ScopedStorageActionResult.NeedsUserPermission -> {
+                _events.emit(
+                    LibraryEvent.LaunchIntentSender(
+                        intentSender = res.intentSender,
+                        pendingMoveToMoviesUri = video.uri,
+                        pendingMoveToMoviesKey = video.mediaKey,
+                    )
+                )
+            }
+            is ScopedStorageActionResult.Error -> _events.emit(LibraryEvent.Snackbar(res.message))
+        }
+    }
+
+    fun moveVideoToMoviesByKey(uriStr: String, mediaKey: String) = viewModelScope.launch {
+        val uri = Uri.parse(uriStr)
+        when (val res = mediaStoreRepository.requestMoveToMovies(uri)) {
+            is ScopedStorageActionResult.Success -> {
+                if (mediaKey.isNotBlank()) playbackStateDao.updateFolderPath(mediaKey, "Movies")
+                refresh()
+                _events.emit(LibraryEvent.Snackbar("Moved to Movies"))
+            }
+            is ScopedStorageActionResult.NeedsUserPermission -> {
+                _events.emit(
+                    LibraryEvent.LaunchIntentSender(
+                        intentSender = res.intentSender,
+                        pendingMoveToMoviesUri = uri,
+                        pendingMoveToMoviesKey = mediaKey,
+                    )
+                )
+            }
+            is ScopedStorageActionResult.Error -> _events.emit(LibraryEvent.Snackbar(res.message))
+        }
+    }
+
+    fun onMoveToMoviesPermissionGranted(uri: Uri, mediaKey: String) = viewModelScope.launch {
+        when (val res = mediaStoreRepository.executeConfirmedMoveToMovies(uri)) {
+            is ScopedStorageActionResult.Success -> {
+                if (mediaKey.isNotBlank()) playbackStateDao.updateFolderPath(mediaKey, "Movies")
+                refresh()
+                _events.emit(LibraryEvent.Snackbar("Moved to Movies"))
+            }
+            is ScopedStorageActionResult.Error -> _events.emit(LibraryEvent.Snackbar(res.message))
+            else -> Unit
+        }
+    }
+
+    fun deleteVideoByKey(uriStr: String, mediaKey: String) = viewModelScope.launch {
+        val live = uiState.value.allVideos.firstOrNull { it.mediaKey == mediaKey }
+        if (live != null) {
+            deleteVideos(listOf(live))
+            return@launch
+        }
+        val uri = Uri.parse(uriStr)
+        when (val res = mediaStoreRepository.requestDelete(listOf(uri))) {
+            is ScopedStorageActionResult.Success -> {
+                if (mediaKey.isNotBlank()) purgeVideoReferences(mediaKey)
+                refresh()
+                _events.emit(LibraryEvent.Snackbar("Deleted video"))
+            }
+            is ScopedStorageActionResult.NeedsUserPermission -> {
+                _events.emit(LibraryEvent.LaunchIntentSender(res.intentSender))
+            }
+            is ScopedStorageActionResult.Error -> _events.emit(LibraryEvent.Snackbar(res.message))
+        }
+    }
+
+    /** Phase 3: Offline Storage Cleaner duplicate scan using Rust 64-bit head/tail hasher. */
+    fun scanDuplicatesForCleaner() = viewModelScope.launch(Dispatchers.IO) {
+        if (_isScanningDuplicates.value) return@launch
+        _isScanningDuplicates.value = true
+        try {
+            val videos = uiState.value.allVideos.ifEmpty { mediaStoreRepository.queryAllVideos() }
+            val bySize = videos.filter { it.sizeBytes >= 65_536L }.groupBy { it.sizeBytes }.filterValues { it.size >= 2 }
+            val byHash = linkedMapOf<String, MutableList<VideoItem>>()
+            for ((_, candidates) in bySize) {
+                for (v in candidates) {
+                    val hash = runCatching {
+                        appContext.contentResolver.openFileDescriptor(v.uri, "r")?.use { pfd ->
+                            FileInputStream(pfd.fileDescriptor).use { fis ->
+                                RustMediaUtils.hashFileInputStream(fis)
+                            }
+                        }
+                    }.getOrNull() ?: continue
+                    byHash.getOrPut(hash) { mutableListOf() }.add(v)
+                }
+            }
+            val groups = byHash.filterValues { it.size >= 2 }.map { (h, list) ->
+                CleanerDuplicateGroup(
+                    hash = h,
+                    sizeBytes = list.first().sizeBytes,
+                    videos = list.sortedByDescending { it.dateAddedSec },
+                )
+            }.sortedByDescending { it.reclaimableBytes }
+            _duplicateGroups.value = groups
+        } finally {
+            _isScanningDuplicates.value = false
+        }
+    }
+
     fun deleteVideos(videos: List<VideoItem>) = viewModelScope.launch {
         if (videos.isEmpty()) return@launch
         when (val res = mediaStoreRepository.requestDelete(videos.map { it.uri })) {
@@ -558,7 +847,6 @@ class LibraryViewModel @Inject constructor(
     private val pendingVaultMoves = mutableListOf<Pair<VideoItem, VaultItemEntity>>()
 
     private fun hasFullVideoAccess(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) return true
         val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_VIDEO
         } else {
@@ -576,14 +864,41 @@ class LibraryViewModel @Inject constructor(
 
     fun hideVideosToVault(videos: List<VideoItem>) = viewModelScope.launch(Dispatchers.IO) {
         if (videos.isEmpty()) return@launch
+        val totalBytes = videos.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        if (!stealthVaultManager.hasEnoughFreeSpaceFor(totalBytes)) {
+            val needed = com.pranavplayer.app.core.media.FormatUtils.formatFileSize(
+                totalBytes + com.pranavplayer.app.core.media.VaultSpaceChecker.SAFETY_HEADROOM_BYTES
+            )
+            val avail = com.pranavplayer.app.core.media.FormatUtils.formatFileSize(stealthVaultManager.availableVaultSpaceBytes())
+            _events.emit(LibraryEvent.Snackbar("Not enough free space to move to Vault (need $needed, available $avail)"))
+            return@launch
+        }
+        stealthVaultManager.beginTransferBatch(videos.size, totalBytes, videos.first().displayName)
         val staged = mutableListOf<Pair<VideoItem, VaultItemEntity>>()
-        videos.forEach { v ->
-            stealthVaultManager.hideVideo(v).getOrNull()?.let { entity ->
-                staged.add(v to entity)
+        var copiedBefore = 0L
+        var errorMessage: String? = null
+        try {
+            videos.forEachIndexed { idx, v ->
+                if (stealthVaultManager.isTransferCancelled()) return@forEachIndexed
+                val res = stealthVaultManager.hideVideo(v, batchBaseBytes = copiedBefore, completedItemsBefore = idx)
+                res.onSuccess { entity ->
+                    staged.add(v to entity)
+                    copiedBefore += v.sizeBytes.coerceAtLeast(0L)
+                }.onFailure { err ->
+                    errorMessage = err.message
+                }
+            }
+        } finally {
+            val cancelled = stealthVaultManager.isTransferCancelled()
+            stealthVaultManager.endTransferBatch()
+            if (cancelled) {
+                staged.forEach { (_, entity) -> stealthVaultManager.deletePermanently(entity) }
+                _events.emit(LibraryEvent.Snackbar("Move to Vault cancelled — original files kept"))
+                return@launch
             }
         }
         if (staged.isEmpty()) {
-            _events.emit(LibraryEvent.Snackbar("Could not move selected video(s) to Vault"))
+            _events.emit(LibraryEvent.Snackbar(errorMessage ?: "Could not move selected video(s) to Vault"))
             return@launch
         }
         clearSelection()
@@ -660,6 +975,7 @@ class LibraryViewModel @Inject constructor(
                     episode = video.episode,
                     year = video.year,
                     folderPath = video.folderPath,
+                    volumeName = video.volumeName,
                     durationMs = video.durationMs,
                     positionMs = video.positionMs,
                     lastPlayedAt = video.lastPlayedAt,

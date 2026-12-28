@@ -109,8 +109,12 @@ class MediaStoreRepository @Inject constructor(
                         filenameCache[displayName] = it
                     }
 
-                    val cleanTitle = parsed?.cleanTitle?.takeIf { it.isNotBlank() } ?: displayName.substringBeforeLast('.')
-                    val cinemaTitle = parsed?.displayTitle?.takeIf { it.isNotBlank() } ?: cleanTitle
+                    val fallbackClean = DownloadedNameCleaner.clean(displayName)
+                    val cleanTitle = parsed?.cleanTitle?.takeIf { it.isNotBlank() && !it.contains("www.", true) }
+                        ?.let { if (parsed.showName == null) DownloadedNameCleaner.clean(it).title.ifBlank { it } else it }
+                        ?: fallbackClean.title
+                    val cinemaTitle = parsed?.displayTitle?.takeIf { it.isNotBlank() && !it.contains("www.", true) }
+                        ?: fallbackClean.displayTitle
                     val width = c.getInt(wCol)
                     val height = c.getInt(hCol)
 
@@ -150,6 +154,20 @@ class MediaStoreRepository @Inject constructor(
             }
         }
         result
+    }
+
+    suspend fun findMatchingVideo(uriString: String, displayName: String, sizeBytes: Long): VideoItem? {
+        val all = queryAllVideos()
+        all.firstOrNull { it.mediaKey == uriString || it.uri.toString() == uriString }?.let { return it }
+        val cleanName = displayName.trim()
+        if (cleanName.isBlank()) return null
+        val nameMatches = all.filter { it.displayName.equals(cleanName, ignoreCase = true) }
+        if (nameMatches.isEmpty()) return null
+        if (sizeBytes > 0L) {
+            val exact = nameMatches.filter { it.sizeBytes == sizeBytes }
+            if (exact.size == 1) return exact.first()
+        }
+        return if (nameMatches.size == 1) nameMatches.first() else nameMatches.maxByOrNull { it.dateModifiedSec }
     }
 
     suspend fun queryAllAudio(minDurationSec: Int = 30): List<MusicTrack> = withContext(Dispatchers.IO) {
@@ -283,6 +301,56 @@ class MediaStoreRepository @Inject constructor(
                 else ScopedStorageActionResult.Error("Unable to update MediaStore filename.")
             }.getOrElse { ScopedStorageActionResult.Error(it.message ?: "Rename failed") }
         }
+
+    /**
+     * Phase 3: Moves a downloaded movie into the public `Movies/` folder via MediaStore Scoped Storage.
+     * On Android 11+, returns [ScopedStorageActionResult.NeedsUserPermission] via `createWriteRequest`
+     * when the file was created by another app (such as Chrome).
+     */
+    suspend fun requestMoveToMovies(uri: Uri): ScopedStorageActionResult = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return@withContext ScopedStorageActionResult.Error("Move to Movies requires Android 10 or newer.")
+        }
+        try {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_MOVIES}/")
+            }
+            val rows = contentResolver.update(uri, values, null, null)
+            if (rows > 0) ScopedStorageActionResult.Success
+            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ScopedStorageActionResult.NeedsUserPermission(
+                    MediaStore.createWriteRequest(contentResolver, listOf(uri)).intentSender
+                )
+            } else {
+                ScopedStorageActionResult.Error("Move to Movies not permitted.")
+            }
+        } catch (sec: SecurityException) {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                    ScopedStorageActionResult.NeedsUserPermission(
+                        MediaStore.createWriteRequest(contentResolver, listOf(uri)).intentSender
+                    )
+                sec is RecoverableSecurityException ->
+                    ScopedStorageActionResult.NeedsUserPermission(sec.userAction.actionIntent.intentSender)
+                else -> ScopedStorageActionResult.Error(sec.message ?: "Permission denied")
+            }
+        } catch (e: Exception) {
+            ScopedStorageActionResult.Error(e.message ?: "Move to Movies failed")
+        }
+    }
+
+    suspend fun executeConfirmedMoveToMovies(uri: Uri): ScopedStorageActionResult = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return@withContext ScopedStorageActionResult.Error("Move to Movies requires Android 10 or newer.")
+        }
+        runCatching {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_MOVIES}/")
+            }
+            if (contentResolver.update(uri, values, null, null) > 0) ScopedStorageActionResult.Success
+            else ScopedStorageActionResult.Error("Unable to move file to Movies.")
+        }.getOrElse { ScopedStorageActionResult.Error(it.message ?: "Move to Movies failed") }
+    }
 
     suspend fun requestDelete(uris: List<Uri>): ScopedStorageActionResult = withContext(Dispatchers.IO) {
         if (uris.isEmpty()) return@withContext ScopedStorageActionResult.Success

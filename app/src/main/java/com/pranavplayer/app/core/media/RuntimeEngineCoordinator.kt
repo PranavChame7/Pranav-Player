@@ -18,7 +18,7 @@ enum class ActiveMediaEngine {
 }
 
 /**
- * Coordinates strict mutual exclusion between the Video Engines (Media3 + LibVLC) and Music Engine
+ * Coordinates strict mutual exclusion between the Video Engine (Media3 + NextLib) and Music Engine
  * so only the actively playing media pipeline consumes CPU, MediaCodec, GPU, and RAM resources.
  */
 @Singleton

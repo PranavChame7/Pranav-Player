@@ -1,14 +1,19 @@
 package com.pranavplayer.app.core.media
 
 import android.app.ActivityManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.session.MediaSession
+import com.pranavplayer.app.MainActivity
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -35,7 +40,11 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class PlayerSessionResult(val player: ExoPlayer, val reusedFromPopup: Boolean)
+data class PlayerSessionResult(
+    val player: ExoPlayer,
+    val reusedFromPopup: Boolean,
+    val resolvedDecoderMode: DecoderMode = DecoderMode.HW_PLUS,
+)
 
 data class PopupSiblingItem(
     val uri: String,
@@ -59,12 +68,17 @@ data class ActiveVideoSessionMeta(
     val fileSizeBytes: Long = 0L,
     val isVaultItem: Boolean = false,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
+    val width: Int = 0,
+    val height: Int = 0,
+    val videoCodecBadge: String? = null,
+    val audioCodecBadge: String? = null,
+    val bitDepth: Int? = null,
     val siblings: List<PopupSiblingItem> = emptyList(),
     val siblingIndex: Int = -1,
 )
 
 /**
- * VLC-Grade Local Video Session Coordinator (v4.2.2):
+ * Media3 + NextLib Local Video Session Coordinator:
  * - Permanently wires RustAudioProcessor (zero-JNI bypass when flat) + BidirectionalAudioDelaySink (identity when 0ms),
  *   so Volume Boost (101–200%), 10-band EQ, Bass Boost, Night Mode, and Audio Delay apply LIVE with ZERO player rebuilds
  *   and ZERO resets to 00:00.
@@ -82,8 +96,11 @@ class SharedVideoSessionManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var _player: ExoPlayer? = null
+    private var _mediaSession: MediaSession? = null
     private var _rustProcessor: RustAudioProcessor? = null
     private var _delaySink: BidirectionalAudioDelaySink? = null
+    @Volatile
+    private var awaitingResumeChoice: Boolean = false
 
     private val _activeMeta = MutableStateFlow<ActiveVideoSessionMeta?>(null)
     val activeMeta: StateFlow<ActiveVideoSessionMeta?> = _activeMeta.asStateFlow()
@@ -95,8 +112,32 @@ class SharedVideoSessionManager @Inject constructor(
     val externalSubCues: StateFlow<List<SubtitleCue>> = _externalSubCues.asStateFlow()
 
     val currentPlayer: ExoPlayer? get() = _player
+    val videoMediaSession: MediaSession? get() = _mediaSession
     val rustAudioProcessor: RustAudioProcessor? get() = _rustProcessor
     val audioDelaySink: BidirectionalAudioDelaySink? get() = _delaySink
+
+    fun setAwaitingResumeChoice(awaiting: Boolean) {
+        awaitingResumeChoice = awaiting
+    }
+
+    fun buildVideoMediaItem(uri: Uri, meta: ActiveVideoSessionMeta): MediaItem {
+        val metadata = if (meta.isVaultItem) {
+            MediaMetadata.Builder()
+                .setTitle("Private Video")
+                .setSubtitle("Pranav Player")
+                .build()
+        } else {
+            MediaMetadata.Builder()
+                .setTitle(meta.mediaTitle.ifBlank { meta.rawFileName.substringBeforeLast('.') })
+                .setSubtitle(meta.showName ?: "Pranav Player")
+                .build()
+        }
+        return MediaItem.Builder()
+            .setMediaId(meta.mediaKey.ifBlank { uri.toString() })
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
 
     init {
         engineCoordinator.registerVideoTeardown { forceReleaseAll() }
@@ -111,6 +152,16 @@ class SharedVideoSessionManager @Inject constructor(
     ): PlayerSessionResult {
         engineCoordinator.activateVideoEngine()
 
+        val resolvedDecoder = SmartDecoderRouter.resolveDecoderMode(
+            requested = meta.decoderMode,
+            width = meta.width,
+            height = meta.height,
+            videoCodecBadge = meta.videoCodecBadge,
+            audioCodecBadge = meta.audioCodecBadge,
+            bitDepth = meta.bitDepth,
+            rawFileName = meta.rawFileName,
+        )
+
         val existing = _player
         val existingMeta = _activeMeta.value
         val canReuse = !forceRecreate &&
@@ -122,12 +173,12 @@ class SharedVideoSessionManager @Inject constructor(
         if (canReuse && existing != null) {
             _activeMeta.value = meta
             existing.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.PREVIOUS_SYNC)
-            return PlayerSessionResult(existing, true)
+            return PlayerSessionResult(existing, true, resolvedDecoder)
         }
 
         releaseInternal(savePosition = false, markIdle = false)
 
-        val extMode = when (meta.decoderMode) {
+        val extMode = when (resolvedDecoder) {
             DecoderMode.SW -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
             DecoderMode.HW_PLUS, DecoderMode.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
             DecoderMode.HW -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
@@ -155,8 +206,8 @@ class SharedVideoSessionManager @Inject constructor(
         }.setExtensionRendererMode(extMode).setEnableDecoderFallback(true)
 
         val resolvedFileSize = resolveFileSizeBytes(meta.absolutePath, meta.fileSizeBytes)
-        // Stock Media3 DefaultDataSource (FileDataSource + ContentDataSource: zero ClosedByInterruptException on seeks/2x FF!)
-        val dataSourceFactory = DefaultDataSource.Factory(appContext)
+        // Routes pranavvault:// URIs through seekable EncryptedVaultDataSource and local files through DefaultDataSource
+        val dataSourceFactory = VaultAwareDataSourceFactory(appContext)
         val extractorsFactory = SeekableLocalExtractorsFactory(resolvedFileSize)
 
         // Phase 1.7: Bounded RAM LoadControl — scales down on low-memory devices so 60+ Mbps 4K never OOMs
@@ -190,9 +241,22 @@ class SharedVideoSessionManager @Inject constructor(
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        val sessionIntent = PendingIntent.getActivity(
+            appContext,
+            401,
+            Intent(appContext, MainActivity::class.java).apply { addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP) },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        _mediaSession = runCatching {
+            MediaSession.Builder(appContext, built)
+                .setId("pranav_video_session")
+                .setSessionActivity(sessionIntent)
+                .build()
+        }.getOrNull()
+
         _player = built
         _activeMeta.value = meta
-        return PlayerSessionResult(built, false)
+        return PlayerSessionResult(built, false, resolvedDecoder)
     }
 
     private fun resolveFileSizeBytes(absolutePath: String?, fallbackBytes: Long): Long {
@@ -204,6 +268,9 @@ class SharedVideoSessionManager @Inject constructor(
     }
 
     fun resolvePlayableUri(mediaUri: String, absolutePath: String?, forceContentUri: Boolean = false): Uri {
+        if (mediaUri.startsWith("${VaultCryptoEngine.VAULT_URI_SCHEME}://")) {
+            return Uri.parse(mediaUri)
+        }
         if (!forceContentUri && !absolutePath.isNullOrBlank()) {
             val f = File(absolutePath)
             if (f.exists() && f.isFile && f.canRead() && f.length() > 0L) {
@@ -215,6 +282,23 @@ class SharedVideoSessionManager @Inject constructor(
 
     fun applySeekParameters(player: ExoPlayer, exactFrameSeek: Boolean) {
         player.setSeekParameters(if (exactFrameSeek) SeekParameters.EXACT else SeekParameters.PREVIOUS_SYNC)
+    }
+
+    fun reconfigureAudioPipelinePreservingPosition(fallbackPosMs: Long): Long {
+        val player = _player ?: return fallbackPosMs
+        if (player.mediaItemCount <= 0 || player.playbackState == Player.STATE_IDLE) return fallbackPosMs
+        val pos = player.currentPosition.takeIf { it > 0L } ?: fallbackPosMs.coerceAtLeast(0L)
+        val shouldPlay = player.playWhenReady
+        val activeItem = player.currentMediaItem
+        player.stop()
+        if (activeItem != null) {
+            player.setMediaItem(activeItem, pos)
+        } else {
+            player.seekTo(pos)
+        }
+        player.prepare()
+        player.playWhenReady = shouldPlay
+        return pos
     }
 
     fun updateExternalSubCues(cues: List<SubtitleCue>) { _externalSubCues.value = cues }
@@ -241,13 +325,14 @@ class SharedVideoSessionManager @Inject constructor(
         )
         _activeMeta.value = updatedMeta
         _externalSubCues.value = emptyList()
-        player.setMediaItem(MediaItem.fromUri(resolvePlayableUri(sib.uri, sib.absolutePath)), 0L)
+        player.setMediaItem(buildVideoMediaItem(resolvePlayableUri(sib.uri, sib.absolutePath), updatedMeta), 0L)
         player.prepare()
         player.playWhenReady = true
         return true
     }
 
     fun persistCurrentPositionNow() {
+        if (awaitingResumeChoice) return
         val player = _player ?: return
         val meta = _activeMeta.value ?: return
         if (meta.isVaultItem || meta.mediaKey.isBlank()) return
@@ -276,6 +361,9 @@ class SharedVideoSessionManager @Inject constructor(
 
     private fun releaseInternal(savePosition: Boolean, markIdle: Boolean) {
         if (savePosition) persistCurrentPositionNow()
+        awaitingResumeChoice = false
+        runCatching { _mediaSession?.release() }
+        _mediaSession = null
         _player?.run { clearVideoSurface(); release() }
         _player = null
         _rustProcessor = null

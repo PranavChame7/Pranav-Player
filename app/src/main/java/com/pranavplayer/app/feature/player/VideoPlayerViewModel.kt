@@ -14,16 +14,22 @@ import com.pranavplayer.app.core.database.WatchLogDao
 import com.pranavplayer.app.core.database.WatchLogEntity
 import com.pranavplayer.app.core.datastore.AspectRatioMode
 import com.pranavplayer.app.core.datastore.DecoderMode
-import com.pranavplayer.app.core.datastore.VideoPlaybackEngine
 import com.pranavplayer.app.core.datastore.SubtitleAppearance
 import com.pranavplayer.app.core.datastore.UserPreferences
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
 import com.pranavplayer.app.core.media.BluetoothAudioMonitor
 import com.pranavplayer.app.core.media.ChapterMarker
 import com.pranavplayer.app.core.media.MediaInfoExtractor
+import com.pranavplayer.app.core.media.SafFolderScanner
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import com.pranavplayer.app.core.media.ActiveVideoSessionMeta
+import com.pranavplayer.app.core.media.PlayerSessionResult
 import com.pranavplayer.app.core.media.SharedVideoSessionManager
-import com.pranavplayer.app.core.media.VlcNativeSessionManager
+import com.pranavplayer.app.feature.library.MediaInfoDialogState
 import com.pranavplayer.app.core.media.ThumbnailManager
+import com.pranavplayer.core.nativebridge.DspSettings
 import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.EqPreset
 import com.pranavplayer.core.nativebridge.RustMediaUtils
@@ -87,12 +93,50 @@ class VideoPlayerViewModel @Inject constructor(
     private val mediaInfoExtractor: MediaInfoExtractor,
     private val bluetoothAudioMonitor: BluetoothAudioMonitor,
     val sessionManager: SharedVideoSessionManager,
-    val vlcSessionManager: VlcNativeSessionManager,
     private val thumbnailManager: ThumbnailManager,
 ) : ViewModel() {
 
+    val loadedPreferences: StateFlow<UserPreferences?> = prefsRepo.preferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
+
+    private val _activePlayer = MutableStateFlow<ExoPlayer?>(null)
+    val activePlayer: StateFlow<ExoPlayer?> = _activePlayer.asStateFlow()
+
+    private val _resolvedDecoderMode = MutableStateFlow(DecoderMode.AUTO)
+    val resolvedDecoderMode: StateFlow<DecoderMode> = _resolvedDecoderMode.asStateFlow()
+
+    @OptIn(UnstableApi::class)
+    fun acquirePlayerSession(
+        meta: ActiveVideoSessionMeta,
+        initialDsp: DspSettings,
+        initialAudioDelayMs: Long,
+        exactFrameSeek: Boolean,
+        forceRecreate: Boolean,
+    ): PlayerSessionResult {
+        val res = sessionManager.acquireOrCreatePlayer(
+            meta = meta,
+            initialDsp = initialDsp,
+            initialAudioDelayMs = initialAudioDelayMs,
+            exactFrameSeek = exactFrameSeek,
+            forceRecreate = forceRecreate,
+        )
+        _activePlayer.value = res.player
+        _resolvedDecoderMode.value = res.resolvedDecoderMode
+        return res
+    }
+
+    @OptIn(UnstableApi::class)
+    fun clearActivePlayerForUnsupportedFormat() {
+        sessionManager.forceReleaseAll()
+        _activePlayer.value = null
+    }
+
+    @OptIn(UnstableApi::class)
+    fun reconfigureAudioForDownmix(fallbackPosMs: Long): Long =
+        sessionManager.reconfigureAudioPipelinePreservingPosition(fallbackPosMs)
 
     val isBluetoothConnected: StateFlow<Boolean> = bluetoothAudioMonitor.observeBluetoothAudioConnected()
         .stateIn(viewModelScope, SharingStarted.Eagerly, bluetoothAudioMonitor.isBluetoothOutputConnected())
@@ -111,6 +155,9 @@ class VideoPlayerViewModel @Inject constructor(
 
     private val _scrubPreviewBitmap = MutableStateFlow<Bitmap?>(null)
     val scrubPreviewBitmap: StateFlow<Bitmap?> = _scrubPreviewBitmap.asStateFlow()
+
+    private val _fileInfoState = MutableStateFlow(MediaInfoDialogState())
+    val fileInfoState: StateFlow<MediaInfoDialogState> = _fileInfoState.asStateFlow()
 
     private var scrubJob: Job? = null
     private var lastRequestedScrubBucket: Long = -1L
@@ -181,20 +228,37 @@ class VideoPlayerViewModel @Inject constructor(
             )
             return
         }
-        if (!absolutePath.isNullOrBlank()) {
-            viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!absolutePath.isNullOrBlank()) {
                 val videoFile = File(absolutePath)
-                val stem = videoFile.nameWithoutExtension
-                val parent = videoFile.parentFile ?: return@launch
-                val matched = listOf("srt", "ass", "ssa", "vtt").firstNotNullOfOrNull { ext ->
-                    File(parent, "$stem.$ext").takeIf { it.exists() && it.canRead() }
-                }
+                val matched = SubtitleFileMatcher.findSidecarInFilesystem(videoFile)
                 if (matched != null) {
                     val bytes = runCatching { matched.readBytes() }.getOrNull() ?: return@launch
                     val parsed = runCatching { RustMediaUtils.parseSubtitle(bytes, matched.extension, savedSubDelayMs) }.getOrNull() ?: return@launch
-                    val track = ExternalSubtitleTrack(matched.name, Uri.fromFile(matched).toString(), parsed.format, parsed.detectedEncoding, bytes, parsed.cues)
+                    val sortedCues = SubtitleCueLookup.sortedForLookup(parsed.cues)
+                    val track = ExternalSubtitleTrack(matched.name, Uri.fromFile(matched).toString(), parsed.format, parsed.detectedEncoding, bytes, sortedCues)
                     _primaryExternalSub.value = track
-                    sessionManager.updateExternalSubCues(parsed.cues)
+                    sessionManager.updateExternalSubCues(sortedCues)
+                    return@launch
+                }
+            }
+            // Scoped Storage fallback: search user-granted SAF subtitle folders (no MANAGE_EXTERNAL_STORAGE required)
+            val grantedTrees = preferences.value.subtitleFolderUris
+            if (grantedTrees.isNotEmpty()) {
+                val videoPathHint = absolutePath?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment.orEmpty()
+                val safCands = SafFolderScanner.collectSubtitleCandidates(context, grantedTrees)
+                if (safCands.isNotEmpty() && videoPathHint.isNotBlank()) {
+                    val best = runCatching {
+                        RustMediaUtils.matchLocalSubtitles(videoPathHint, safCands.map { it.syntheticPath })
+                    }.getOrDefault(emptyList()).firstOrNull()
+                    val doc = best?.let { m -> safCands.firstOrNull { it.syntheticPath == m.path } }
+                    if (doc != null) {
+                        val bytes = runCatching { context.contentResolver.openInputStream(doc.uri)?.use { it.readBytes() } }.getOrNull() ?: return@launch
+                        val parsed = runCatching { RustMediaUtils.parseSubtitle(bytes, doc.extension, savedSubDelayMs) }.getOrNull() ?: return@launch
+                        val track = ExternalSubtitleTrack(doc.name, doc.uri.toString(), parsed.format, parsed.detectedEncoding, bytes, parsed.cues)
+                        _primaryExternalSub.value = track
+                        sessionManager.updateExternalSubCues(parsed.cues)
+                    }
                 }
             }
         }
@@ -232,6 +296,23 @@ class VideoPlayerViewModel @Inject constructor(
             } else {
                 _primaryExternalSub.value = track
                 sessionManager.updateExternalSubCues(parsed.cues)
+                if (mediaKey.isNotBlank()) {
+                    val updated = runCatching { playbackStateDao.updateExternalSubtitleUri(mediaKey, uri.toString()) }.getOrDefault(0)
+                    if (updated == 0) {
+                        runCatching {
+                            playbackStateDao.upsert(
+                                VideoPlaybackStateEntity(
+                                    mediaKey = mediaKey,
+                                    uri = mediaKey,
+                                    displayName = name,
+                                    folderPath = "Local",
+                                    durationMs = 0L,
+                                    externalSubtitleUri = uri.toString(),
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -267,11 +348,16 @@ class VideoPlayerViewModel @Inject constructor(
         }
     }
 
-    fun clearExternalSubtitle(isSecondary: Boolean) {
+    fun clearExternalSubtitle(isSecondary: Boolean, mediaKey: String = "") {
         if (isSecondary) _secondaryExternalSub.value = null
         else {
             _primaryExternalSub.value = null
             sessionManager.updateExternalSubCues(emptyList())
+            if (mediaKey.isNotBlank()) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { playbackStateDao.clearExternalSubtitleUri(mediaKey) }
+                }
+            }
         }
     }
 
@@ -290,6 +376,8 @@ class VideoPlayerViewModel @Inject constructor(
         subtitleTrackLang: String? = null,
         playbackSpeed: Float = 1.0f,
         zoomScale: Float = 1.0f,
+        folderPath: String = "",
+        volumeName: String = "",
     ) {
         if (mediaKey.isBlank() || isVaultItem) return
         val safeDur = durationMs.coerceAtLeast(0L)
@@ -304,6 +392,7 @@ class VideoPlayerViewModel @Inject constructor(
             val cleanTitle = parsed?.cleanTitle?.takeIf { it.isNotBlank() } ?: rawTitle.substringBeforeLast('.')
             val displayTitle = parsed?.displayTitle?.takeIf { it.isNotBlank() } ?: cleanTitle
 
+            val resolvedFolder = folderPath.ifBlank { "Local" }
             val updated = playbackStateDao.updateProgress(mediaKey, if (isWatched) 0L else safePos, safeDur, now, isWatched)
             if (updated == 0) {
                 playbackStateDao.upsert(
@@ -316,7 +405,8 @@ class VideoPlayerViewModel @Inject constructor(
                         season = parsed?.season,
                         episode = parsed?.episode,
                         year = parsed?.year,
-                        folderPath = "Local",
+                        folderPath = resolvedFolder,
+                        volumeName = volumeName,
                         durationMs = safeDur,
                         positionMs = if (isWatched) 0L else safePos,
                         lastPlayedAt = now,
@@ -345,6 +435,9 @@ class VideoPlayerViewModel @Inject constructor(
                     playbackSpeed = playbackSpeed,
                     zoomScale = zoomScale,
                 )
+                if (volumeName.isNotBlank()) {
+                    playbackStateDao.updateVolumeAndFolder(mediaKey, volumeName, folderPath)
+                }
             }
 
             if (safePos >= 10_000L || isWatched) {
@@ -378,56 +471,173 @@ class VideoPlayerViewModel @Inject constructor(
         viewModelScope.launch { prefsRepo.setSubtitleAppearance(style) }
     }
 
-    fun saveSeriesLanguagePref(showName: String?, audioLang: String?, subtitleLang: String?) {
+    fun saveSeriesPlaybackPref(
+        showName: String?,
+        audioLang: String? = null,
+        subtitleLang: String? = null,
+        playbackSpeed: Float? = null,
+        aspectRatioMode: String? = null,
+        introEndMs: Long? = null,
+        clearIntroEnd: Boolean = false,
+    ) {
         if (showName.isNullOrBlank()) return
-        viewModelScope.launch { prefsRepo.setSeriesLanguagePref(showName, audioLang, subtitleLang) }
+        viewModelScope.launch {
+            prefsRepo.setSeriesLanguagePref(
+                showName = showName,
+                audioLang = audioLang,
+                subtitleLang = subtitleLang,
+                playbackSpeed = playbackSpeed,
+                aspectRatioMode = aspectRatioMode,
+                introEndMs = introEndMs,
+                clearIntroEnd = clearIntroEnd,
+            )
+        }
     }
 
-    fun autoMatchLocalSubtitles(absolutePath: String?, delayMs: Long, onResult: (String) -> Unit) {
-        if (absolutePath.isNullOrBlank()) {
-            onResult("No local path available for auto-matching")
-            return
-        }
+    fun recordVideoPlayStarted(
+        mediaKey: String,
+        isVaultItem: Boolean,
+        uri: String = "",
+        rawTitle: String = "",
+        folderPath: String = "",
+        volumeName: String = "",
+        durationMs: Long = 0L,
+        sizeBytes: Long = 0L,
+        width: Int = 0,
+        height: Int = 0,
+    ) {
+        if (mediaKey.isBlank() || isVaultItem) return
         viewModelScope.launch(Dispatchers.IO) {
-            val videoFile = File(absolutePath)
-            val parent = videoFile.parentFile
-            val subExts = setOf("srt", "ass", "ssa", "vtt", "sub")
-            val dirs = listOfNotNull(
-                parent,
-                parent?.let { File(it, "Subs") },
-                parent?.let { File(it, "Subtitles") },
-                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
-            ).filter { it.exists() && it.isDirectory }
-            val candidates = dirs.flatMap { dir ->
-                dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in subExts }?.map { it.absolutePath }.orEmpty()
-            }.distinct()
-            if (candidates.isEmpty()) {
-                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("No local subtitle files found nearby") }
+            val updated = playbackStateDao.incrementPlayCount(mediaKey)
+            if (updated == 0) {
+                val parsed = runCatching { RustMediaUtils.parseFilename(rawTitle) }.getOrNull()
+                val cleanTitle = parsed?.cleanTitle?.takeIf { it.isNotBlank() } ?: rawTitle.substringBeforeLast('.')
+                playbackStateDao.upsert(
+                    VideoPlaybackStateEntity(
+                        mediaKey = mediaKey,
+                        uri = uri.ifBlank { mediaKey },
+                        displayName = rawTitle.ifBlank { cleanTitle },
+                        cleanTitle = cleanTitle,
+                        showName = parsed?.showName,
+                        season = parsed?.season,
+                        episode = parsed?.episode,
+                        year = parsed?.year,
+                        folderPath = folderPath.ifBlank { "Local" },
+                        volumeName = volumeName,
+                        durationMs = durationMs.coerceAtLeast(0L),
+                        sizeBytes = sizeBytes.coerceAtLeast(0L),
+                        width = width,
+                        height = height,
+                        playCount = 1,
+                    )
+                )
+            }
+        }
+    }
+
+    fun grantSubtitleFolder(treeUri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(treeUri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        prefsRepo.addSubtitleFolderUri(treeUri.toString())
+        _subtitleMessages.tryEmit("Subtitles folder granted: ${SafFolderScanner.friendlyFolderLabel(context, treeUri.toString())}")
+    }
+
+    fun autoMatchLocalSubtitles(absolutePath: String?, rawFileName: String, delayMs: Long, onResult: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val videoPathHint = absolutePath?.takeIf { it.isNotBlank() } ?: rawFileName
+            val safCands = SafFolderScanner.collectSubtitleCandidates(context, preferences.value.subtitleFolderUris)
+            val safBySynth = safCands.associateBy { it.syntheticPath }
+
+            val localCandidates = if (!absolutePath.isNullOrBlank()) {
+                val videoFile = File(absolutePath)
+                val parent = videoFile.parentFile
+                val stem = videoFile.nameWithoutExtension
+                val dirs = listOfNotNull(
+                    parent,
+                    parent?.let { File(it, "Subs") },
+                    parent?.let { File(it, "Subtitles") },
+                    parent?.let { File(File(it, "Subs"), stem) },
+                    parent?.let { File(File(it, "Subtitles"), stem) },
+                ).filter { it.exists() && it.isDirectory && it.canRead() }
+                dirs.flatMap { dir ->
+                    dir.listFiles()?.filter { it.isFile && it.canRead() && SafFolderScanner.isSubtitleFilename(it.name) }?.map { it.absolutePath }.orEmpty()
+                }
+            } else emptyList()
+
+            val allCandidatePaths = (localCandidates + safCands.map { it.syntheticPath }).distinct()
+            if (allCandidatePaths.isEmpty()) {
+                val msg = if (preferences.value.subtitleFolderUris.isEmpty()) {
+                    "Grant a Subtitles folder to auto-match local .srt/.ass files"
+                } else {
+                    "No subtitle files found in granted folders"
+                }
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult(msg) }
                 return@launch
             }
-            val best = runCatching { RustMediaUtils.matchLocalSubtitles(absolutePath, candidates) }.getOrDefault(emptyList()).firstOrNull()
+            val best = runCatching { RustMediaUtils.matchLocalSubtitles(videoPathHint, allCandidatePaths) }.getOrDefault(emptyList()).firstOrNull()
             if (best == null) {
                 kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("No matching subtitle found") }
                 return@launch
             }
-            val file = File(best.path)
-            val bytes = runCatching { file.readBytes() }.getOrNull()
-            val parsed = bytes?.let { runCatching { RustMediaUtils.parseSubtitle(it, file.extension, delayMs) }.getOrNull() }
-            if (bytes != null && parsed != null) {
-                _primaryExternalSub.value = ExternalSubtitleTrack(file.name, Uri.fromFile(file).toString(), parsed.format, parsed.detectedEncoding, bytes, parsed.cues)
+            val safDoc = safBySynth[best.path]
+            val (name, uriStr, ext, bytes) = if (safDoc != null) {
+                val b = runCatching { context.contentResolver.openInputStream(safDoc.uri)?.use { it.readBytes() } }.getOrNull()
+                listOf(safDoc.name, safDoc.uri.toString(), safDoc.extension, b)
+            } else {
+                val file = File(best.path)
+                val b = runCatching { file.readBytes() }.getOrNull()
+                listOf(file.name, Uri.fromFile(file).toString(), file.extension, b)
+            }
+            val rawBytes = bytes as? ByteArray
+            val parsed = rawBytes?.let { runCatching { RustMediaUtils.parseSubtitle(it, ext as String, delayMs) }.getOrNull() }
+            if (rawBytes != null && parsed != null) {
+                _primaryExternalSub.value = ExternalSubtitleTrack(name as String, uriStr as String, parsed.format, parsed.detectedEncoding, rawBytes, parsed.cues)
                 sessionManager.updateExternalSubCues(parsed.cues)
-                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("Matched: ${file.name}") }
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("Matched: $name") }
             } else {
                 kotlinx.coroutines.withContext(Dispatchers.Main) { onResult("Could not load matched subtitle") }
             }
         }
     }
 
-    fun saveVideoPlaybackEngine(engine: VideoPlaybackEngine) {
-        viewModelScope.launch { prefsRepo.setVideoPlaybackEngine(engine) }
+    fun loadFileInfo(
+        uri: Uri,
+        rawFileName: String,
+        filePath: String,
+        sizeBytes: Long,
+        durationMs: Long,
+        width: Int,
+        height: Int,
+        mimeType: String,
+        videoCodecBadge: String?,
+        bitDepth: Int?,
+    ) = viewModelScope.launch {
+        _fileInfoState.value = MediaInfoDialogState(isLoading = true, info = null)
+        val info = mediaInfoExtractor.extractFromUri(
+            uri = uri,
+            displayName = rawFileName.ifBlank { uri.lastPathSegment ?: "Video" },
+            filePath = filePath.ifBlank { uri.toString() },
+            sizeBytes = sizeBytes,
+            durationMs = durationMs,
+            width = width,
+            height = height,
+            mimeType = mimeType.ifBlank { "video/*" },
+            bitDepth = bitDepth,
+            videoCodecBadge = videoCodecBadge,
+        )
+        _fileInfoState.value = MediaInfoDialogState(isLoading = false, info = info)
+    }
+
+    fun clearFileInfo() {
+        _fileInfoState.value = MediaInfoDialogState()
     }
 
     fun saveBluetoothDelay(delayMs: Long) {
         viewModelScope.launch { prefsRepo.setBluetoothDelayMs(delayMs) }
+    }
+
+    fun markGestureGuideShown() {
+        viewModelScope.launch { prefsRepo.setPlayerGestureGuideShown(true) }
     }
 }

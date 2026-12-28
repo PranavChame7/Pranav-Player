@@ -15,7 +15,9 @@ import com.pranavplayer.core.nativebridge.AutotuneKey
 import com.pranavplayer.core.nativebridge.AutotuneScale
 import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.EqPreset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -54,11 +56,20 @@ class UserPreferencesRepository @Inject constructor(
             val eqBands = p[K.EQ_BANDS].orEmpty().takeIf { it.isNotBlank() }?.let { raw ->
                 raw.split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 10 }
             } ?: EqPreset.FLAT.bandsDb
+            val subFolders = p[K.SUBTITLE_FOLDER_URIS].orEmpty().takeIf { it.isNotBlank() }?.let {
+                runCatching { json.decodeFromString<List<String>>(it) }.getOrNull()
+            }.orEmpty()
+            val lyricFolders = p[K.LYRICS_FOLDER_URIS].orEmpty().takeIf { it.isNotBlank() }?.let {
+                runCatching { json.decodeFromString<List<String>>(it) }.getOrNull()
+            }.orEmpty()
+            val externalFolders = p[K.EXTERNAL_STORAGE_URIS].orEmpty().takeIf { it.isNotBlank() }?.let {
+                runCatching { json.decodeFromString<List<String>>(it) }.getOrNull()
+            }.orEmpty()
 
             UserPreferences(
                 themeMode = enumOr(p[K.THEME], ThemeMode.DEEP_OBSIDIAN),
                 dynamicColor = p[K.DYNAMIC_COLOR] ?: false,
-                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.AURORA_EMBER),
+                accentPreset = enumOr(p[K.ACCENT_PRESET], AccentPreset.CINEMA_AMBER),
                 visualEffectsMode = enumOr(p[K.VISUAL_EFFECTS], VisualEffectsMode.BALANCED),
                 gyroParallaxEnabled = p[K.GYRO_PARALLAX] ?: false,
                 fillAroundCutout = p[K.FILL_CUTOUT] ?: true,
@@ -91,10 +102,18 @@ class UserPreferencesRepository @Inject constructor(
                 smartRewindOnResume = p[K.SMART_REWIND] ?: true,
                 exactFrameSeek = p[K.EXACT_FRAME_SEEK] ?: false,
                 skipIntroSeconds = p[K.SKIP_INTRO_SEC] ?: 85,
-                videoPlaybackEngine = enumOr(p[K.VIDEO_ENGINE], VideoPlaybackEngine.MEDIA3_RUST),
                 defaultDecoderMode = enumOr(p[K.DECODER], DecoderMode.AUTO),
                 defaultAspectRatio = enumOr(p[K.ASPECT], AspectRatioMode.FIT),
                 gestureSensitivity = p[K.GESTURE_SENS] ?: 1.0f,
+                gestureBrightnessEnabled = p[K.GESTURE_BRIGHTNESS] ?: true,
+                gestureVolumeEnabled = p[K.GESTURE_VOLUME] ?: true,
+                gestureSeekEnabled = p[K.GESTURE_SEEK] ?: true,
+                gestureDoubleTapEnabled = p[K.GESTURE_DOUBLE_TAP] ?: true,
+                gestureHold2xEnabled = p[K.GESTURE_HOLD_2X] ?: true,
+                gesturePinchZoomEnabled = p[K.GESTURE_PINCH_ZOOM] ?: true,
+                gestureSwipeDownPipEnabled = p[K.GESTURE_SWIPE_DOWN_PIP] ?: true,
+                gestureTwoFingerTapPlayPauseEnabled = p[K.GESTURE_TWO_FINGER_TAP_PLAY_PAUSE] ?: true,
+                playerGestureGuideShown = p[K.PLAYER_GESTURE_GUIDE_SHOWN] ?: false,
                 doubleTapSeekSeconds = p[K.DOUBLE_TAP_SEC] ?: 10,
                 longPressSpeed = p[K.LONG_PRESS_SPEED] ?: 2.0f,
                 autoEnterPip = p[K.AUTO_PIP] ?: true,
@@ -116,6 +135,11 @@ class UserPreferencesRepository @Inject constructor(
                 junkAudioMinDurationSec = p[K.JUNK_AUDIO_SEC] ?: 30,
                 musicCrossfadeSeconds = p[K.CROSSFADE_SEC] ?: 0,
                 musicAutoplaySimilar = p[K.MUSIC_AUTOPLAY] ?: false,
+                replayGainMode = enumOr(p[K.REPLAY_GAIN_MODE], ReplayGainMode.TRACK),
+                replayGainPreAmpDb = p[K.REPLAY_GAIN_PREAMP] ?: 0f,
+                subtitleFolderUris = subFolders,
+                lyricsFolderUris = lyricFolders,
+                externalStorageFolderUris = externalFolders,
             )
         }
 
@@ -182,7 +206,14 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setSmartRewindOnResume(enabled: Boolean) { dataStore.edit { it[K.SMART_REWIND] = enabled } }
     suspend fun setExactFrameSeek(enabled: Boolean) { dataStore.edit { it[K.EXACT_FRAME_SEEK] = enabled } }
     suspend fun setSkipIntroSeconds(sec: Int) { dataStore.edit { it[K.SKIP_INTRO_SEC] = sec.coerceIn(15, 180) } }
-    suspend fun setPopupWidthDp(widthDp: Int) { dataStore.edit { it[K.POPUP_WIDTH_DP] = widthDp.coerceIn(180, 380) } }
+    suspend fun setPopupWidthDp(widthDp: Int) {
+        val clamped = widthDp.coerceIn(180, 380)
+        appContext.getSharedPreferences(com.pranavplayer.app.core.media.PopupVideoService.POPUP_CACHE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(com.pranavplayer.app.core.media.PopupVideoService.KEY_POPUP_WIDTH_DP, clamped)
+            .apply()
+        dataStore.edit { it[K.POPUP_WIDTH_DP] = clamped }
+    }
     suspend fun setFolderViewMode(mode: FolderViewMode) { dataStore.edit { it[K.FOLDER_VIEW] = mode.name } }
     suspend fun setMusicFolderViewMode(mode: FolderViewMode) { dataStore.edit { it[K.MUSIC_FOLDER_VIEW] = mode.name } }
     suspend fun setVideoLayoutMode(mode: VideoLayoutMode) { dataStore.edit { it[K.VIDEO_LAYOUT] = mode.name } }
@@ -198,20 +229,36 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
-    suspend fun setSeriesLanguagePref(showName: String, audioLang: String?, subtitleLang: String?) {
+    suspend fun setSeriesLanguagePref(
+        showName: String,
+        audioLang: String? = null,
+        subtitleLang: String? = null,
+        playbackSpeed: Float? = null,
+        aspectRatioMode: String? = null,
+        introEndMs: Long? = null,
+        clearIntroEnd: Boolean = false,
+    ) {
         val key = showName.trim().lowercase()
         if (key.isBlank()) return
         dataStore.edit { prefs ->
             val cur = prefs[K.SERIES_LANG_PREFS].orEmpty().takeIf { it.isNotBlank() }?.let { runCatching { json.decodeFromString<Map<String, SeriesLanguagePref>>(it) }.getOrNull() }?.toMutableMap() ?: mutableMapOf()
             val prev = cur[key]
-            cur[key] = SeriesLanguagePref(audioLang = audioLang ?: prev?.audioLang, subtitleLang = subtitleLang ?: prev?.subtitleLang)
+            cur[key] = SeriesLanguagePref(
+                audioLang = audioLang ?: prev?.audioLang,
+                subtitleLang = subtitleLang ?: prev?.subtitleLang,
+                playbackSpeed = playbackSpeed ?: prev?.playbackSpeed,
+                aspectRatioMode = aspectRatioMode ?: prev?.aspectRatioMode,
+                introEndMs = if (clearIntroEnd) null else (introEndMs ?: prev?.introEndMs),
+            )
             prefs[K.SERIES_LANG_PREFS] = json.encodeToString(cur)
         }
     }
 
     suspend fun setVaultPin(pin: String) {
-        val salt = ByteArray(16).apply { SecureRandom().nextBytes(this) }.joinToString("") { "%02x".format(it) }
-        val hash = pbkdf2Hash(pin, salt)
+        val (salt, hash) = withContext(Dispatchers.Default) {
+            val s = ByteArray(16).apply { SecureRandom().nextBytes(this) }.joinToString("") { "%02x".format(it) }
+            s to pbkdf2Hash(pin, s)
+        }
         dataStore.edit {
             it[K.VAULT_PIN_SALT] = salt
             it[K.VAULT_PIN_HASH] = hash
@@ -230,7 +277,9 @@ class UserPreferencesRepository @Inject constructor(
         if (!prefs.hasVaultPin) return false
         val now = System.currentTimeMillis()
         if (now < prefs.vaultLockoutUntilMs) return false
-        val matched = verifyPinHash(pin, prefs.vaultPinSalt, prefs.vaultPinHash)
+        val matched = withContext(Dispatchers.Default) {
+            verifyPinHash(pin, prefs.vaultPinSalt, prefs.vaultPinHash)
+        }
         if (matched) {
             if (!prefs.vaultPinHash.startsWith(PBKDF2_PREFIX)) {
                 // Transparently upgrade legacy SHA-256 PIN hash to PBKDF2-HMAC-SHA256
@@ -261,10 +310,18 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setVaultBiometric(enabled: Boolean) { dataStore.edit { it[K.VAULT_BIO] = enabled } }
     suspend fun setVaultStealthMode(enabled: Boolean) { dataStore.edit { it[K.VAULT_STEALTH] = enabled } }
     suspend fun setVaultSecretGesture(g: VaultSecretGesture) { dataStore.edit { it[K.VAULT_GESTURE] = g.name } }
-    suspend fun setVideoPlaybackEngine(engine: VideoPlaybackEngine) { dataStore.edit { it[K.VIDEO_ENGINE] = engine.name } }
     suspend fun setDefaultDecoder(mode: DecoderMode) { dataStore.edit { it[K.DECODER] = mode.name } }
     suspend fun setDefaultAspectRatio(mode: AspectRatioMode) { dataStore.edit { it[K.ASPECT] = mode.name } }
     suspend fun setGestureSensitivity(v: Float) { dataStore.edit { it[K.GESTURE_SENS] = v.coerceIn(0.5f, 2.0f) } }
+    suspend fun setGestureBrightnessEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_BRIGHTNESS] = enabled } }
+    suspend fun setGestureVolumeEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_VOLUME] = enabled } }
+    suspend fun setGestureSeekEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_SEEK] = enabled } }
+    suspend fun setGestureDoubleTapEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_DOUBLE_TAP] = enabled } }
+    suspend fun setGestureHold2xEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_HOLD_2X] = enabled } }
+    suspend fun setGesturePinchZoomEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_PINCH_ZOOM] = enabled } }
+    suspend fun setGestureSwipeDownPipEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_SWIPE_DOWN_PIP] = enabled } }
+    suspend fun setGestureTwoFingerTapPlayPauseEnabled(enabled: Boolean) { dataStore.edit { it[K.GESTURE_TWO_FINGER_TAP_PLAY_PAUSE] = enabled } }
+    suspend fun setPlayerGestureGuideShown(shown: Boolean) { dataStore.edit { it[K.PLAYER_GESTURE_GUIDE_SHOWN] = shown } }
     suspend fun setDoubleTapSeekSeconds(sec: Int) { dataStore.edit { it[K.DOUBLE_TAP_SEC] = sec } }
     suspend fun setLongPressSpeed(speed: Float) { dataStore.edit { it[K.LONG_PRESS_SPEED] = speed } }
     suspend fun setAutoEnterPip(enabled: Boolean) { dataStore.edit { it[K.AUTO_PIP] = enabled } }
@@ -292,6 +349,62 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setJunkAudioMinDurationSec(sec: Int) { dataStore.edit { it[K.JUNK_AUDIO_SEC] = sec.coerceIn(0, 180) } }
     suspend fun setMusicCrossfadeSeconds(sec: Int) { dataStore.edit { it[K.CROSSFADE_SEC] = sec.coerceIn(0, 12) } }
     suspend fun setMusicAutoplaySimilar(enabled: Boolean) { dataStore.edit { it[K.MUSIC_AUTOPLAY] = enabled } }
+    suspend fun setReplayGainMode(mode: ReplayGainMode) { dataStore.edit { it[K.REPLAY_GAIN_MODE] = mode.name } }
+    suspend fun setReplayGainPreAmpDb(db: Float) { dataStore.edit { it[K.REPLAY_GAIN_PREAMP] = db.coerceIn(-12f, 12f) } }
+
+    suspend fun addExternalStorageFolderUri(uri: String) {
+        dataStore.edit { prefs ->
+            val cur = prefs[K.EXTERNAL_STORAGE_URIS].orEmpty().takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+            if (uri !in cur) prefs[K.EXTERNAL_STORAGE_URIS] = json.encodeToString(cur + uri)
+        }
+    }
+
+    suspend fun removeExternalStorageFolderUri(uri: String) {
+        dataStore.edit { prefs ->
+            val cur = prefs[K.EXTERNAL_STORAGE_URIS].orEmpty().takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+            prefs[K.EXTERNAL_STORAGE_URIS] = json.encodeToString(cur.filterNot { it == uri })
+        }
+    }
+
+    suspend fun addSubtitleFolderUri(uri: String) {
+        dataStore.edit { prefs ->
+            val cur = prefs[K.SUBTITLE_FOLDER_URIS].orEmpty().takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+            if (uri !in cur) prefs[K.SUBTITLE_FOLDER_URIS] = json.encodeToString(cur + uri)
+        }
+    }
+
+    suspend fun removeSubtitleFolderUri(uri: String) {
+        dataStore.edit { prefs ->
+            val cur = prefs[K.SUBTITLE_FOLDER_URIS].orEmpty().takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+            prefs[K.SUBTITLE_FOLDER_URIS] = json.encodeToString(cur.filterNot { it == uri })
+        }
+    }
+
+    suspend fun addLyricsFolderUri(uri: String) {
+        dataStore.edit { prefs ->
+            val cur = prefs[K.LYRICS_FOLDER_URIS].orEmpty().takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+            if (uri !in cur) prefs[K.LYRICS_FOLDER_URIS] = json.encodeToString(cur + uri)
+        }
+    }
+
+    suspend fun removeLyricsFolderUri(uri: String) {
+        dataStore.edit { prefs ->
+            val cur = prefs[K.LYRICS_FOLDER_URIS].orEmpty().takeIf { it.isNotBlank() }
+                ?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }
+                .orEmpty()
+            prefs[K.LYRICS_FOLDER_URIS] = json.encodeToString(cur.filterNot { it == uri })
+        }
+    }
 
     companion object {
         const val PBKDF2_ITERATIONS = 120_000
@@ -359,10 +472,18 @@ class UserPreferencesRepository @Inject constructor(
         val SMART_REWIND = booleanPreferencesKey("smart_rewind_2s")
         val EXACT_FRAME_SEEK = booleanPreferencesKey("exact_frame_seek")
         val SKIP_INTRO_SEC = intPreferencesKey("skip_intro_sec")
-        val VIDEO_ENGINE = stringPreferencesKey("video_playback_engine")
         val DECODER = stringPreferencesKey("decoder_mode")
         val ASPECT = stringPreferencesKey("aspect_ratio")
         val GESTURE_SENS = floatPreferencesKey("gesture_sens")
+        val GESTURE_BRIGHTNESS = booleanPreferencesKey("gesture_brightness_enabled")
+        val GESTURE_VOLUME = booleanPreferencesKey("gesture_volume_enabled")
+        val GESTURE_SEEK = booleanPreferencesKey("gesture_seek_enabled")
+        val GESTURE_DOUBLE_TAP = booleanPreferencesKey("gesture_double_tap_enabled")
+        val GESTURE_HOLD_2X = booleanPreferencesKey("gesture_hold_2x_enabled")
+        val GESTURE_PINCH_ZOOM = booleanPreferencesKey("gesture_pinch_zoom_enabled")
+        val GESTURE_SWIPE_DOWN_PIP = booleanPreferencesKey("gesture_swipe_down_pip_enabled")
+        val GESTURE_TWO_FINGER_TAP_PLAY_PAUSE = booleanPreferencesKey("gesture_two_finger_tap_play_pause_enabled")
+        val PLAYER_GESTURE_GUIDE_SHOWN = booleanPreferencesKey("player_gesture_guide_shown")
         val DOUBLE_TAP_SEC = intPreferencesKey("double_tap_sec")
         val LONG_PRESS_SPEED = floatPreferencesKey("long_press_speed")
         val AUTO_PIP = booleanPreferencesKey("auto_pip")
@@ -385,5 +506,10 @@ class UserPreferencesRepository @Inject constructor(
         val CROSSFADE_SEC = intPreferencesKey("crossfade_sec")
         val MUSIC_AUTOPLAY = booleanPreferencesKey("music_autoplay")
         val MUSIC_QUEUE_CHECKPOINT = stringPreferencesKey("music_queue_checkpoint_json")
+        val REPLAY_GAIN_MODE = stringPreferencesKey("replay_gain_mode")
+        val REPLAY_GAIN_PREAMP = floatPreferencesKey("replay_gain_preamp_db")
+        val SUBTITLE_FOLDER_URIS = stringPreferencesKey("subtitle_folder_uris_json")
+        val LYRICS_FOLDER_URIS = stringPreferencesKey("lyrics_folder_uris_json")
+        val EXTERNAL_STORAGE_URIS = stringPreferencesKey("external_storage_uris_json")
     }
 }

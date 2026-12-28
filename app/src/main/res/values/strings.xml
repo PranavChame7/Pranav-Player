@@ -6,6 +6,96 @@
     <string name="widget_deck_label">Pranav Player Deck (4×2)</string>
     <string name="shortcut_resume_video">Resume Last Video</string>
     <string name="shortcut_toggle_music">Play / Pause Music</string>
-    <string name="shortcut_watch_log">Watch Log</string>
+    <string name="shortcut_watch_log">History</string>
     <string name="shortcut_studio">Offline Studio</string>
+
+    <!-- Navigation & Main Tabs -->
+    <string name="nav_videos">Videos</string>
+    <string name="nav_music">Music</string>
+    <string name="nav_playlists">Playlists</string>
+    <string name="nav_more">More</string>
+    <string name="tab_folders">Folders</string>
+    <string name="tab_all_videos">All Videos</string>
+    <string name="tab_songs">Songs</string>
+    <string name="tab_albums">Albums</string>
+    <string name="tab_artists">Artists</string>
+
+    <!-- Private Cinema Design System & Common Labels -->
+    <string name="theme_section_title">Private Cinema Theme &amp; Motion</string>
+    <string name="theme_palette_label">Theme Palette</string>
+    <string name="theme_accent_label">Selection &amp; Progress Accent</string>
+    <string name="theme_preview_title">Private Cinema</string>
+    <string name="theme_preview_subtitle">%1$s · Quiet surfaces, vivid artwork</string>
+    <string name="continue_watching_title">Continue Watching</string>
+    <string name="in_progress_count">%1$d in progress</string>
+    <string name="featured_albums_title">Featured Albums</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_next">Next</string>
+    <string name="action_previous">Previous</string>
+    <string name="action_flip_lyrics">Flip for Lyrics</string>
+    <string name="action_flip_artwork">Flip to Artwork</string>
+
+    <!-- Lyrics & Subtitles -->
+    <string name="lyrics_empty_title">No Synced Lyrics Found</string>
+    <string name="lyrics_empty_subtitle">Grant access to your lyrics folder for automatic .lrc matching, or pick a file.</string>
+    <string name="lyrics_grant_folder">Grant Folder</string>
+    <string name="lyrics_load_file">Load .lrc</string>
+    <string name="subtitle_style_preview">Subtitle Style Preview</string>
+    <string name="subtitle_tap_sync">Tap-a-Line Sync</string>
+
+    <!-- Settings Groups -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_search_hint">Search settings…</string>
+    <string name="settings_group_appearance">Appearance</string>
+    <string name="settings_group_playback">Playback</string>
+    <string name="settings_group_subtitles">Subtitles</string>
+    <string name="settings_group_audio">Audio</string>
+    <string name="settings_group_privacy">Privacy</string>
+    <string name="settings_group_advanced">Advanced</string>
+
+    <!-- Phase 5 Features -->
+    <string name="feature_sd_usb_title">SD Card, USB &amp; Hidden Folders</string>
+    <string name="feature_smart_playlists">Smart Playlists</string>
+    <string name="smart_recently_added">Recently Added</string>
+    <string name="smart_most_played">Most Played</string>
+    <string name="smart_never_played">Never Played</string>
+    <string name="feature_tag_editor">Edit Tags &amp; Cover</string>
+    <string name="feature_replay_gain">ReplayGain Volume Levelling</string>
+    <string name="feature_crossfade">Two-Player Crossfade</string>
+    <string name="feature_kids_lock">Kids Lock</string>
+    <string name="kids_lock_hint">Tap 4 corners clockwise or hold 3s to unlock</string>
+    <string name="vault_title">Hidden Vault</string>
+    <string name="vault_uninstall_warning">Uninstalling Pranav Player or clearing app data permanently deletes all Vault files. Export copies first.</string>
+    <string name="licences_title">Open-Source Licences</string>
+    <!-- v9.5.0 Combined Localized UI, Permissions, Player & Vault Strings -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_replay">Replay</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_start_over">Start Over</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_share">Share</string>
+    <string name="action_ok">OK</string>
+    <string name="action_allow_all_videos">Allow all videos</string>
+    <string name="partial_video_access_banner">Showing selected videos only. Allow all videos to browse every folder.</string>
+    <string name="all_files_access_title">All files access (opt-in)</string>
+    <string name="all_files_access_subtitle">Off by default. Needed on Android 11+ to auto-load .srt/.ass subtitles downloaded by Chrome in Download or Subs/.</string>
+    <string name="all_files_access_action">Open All files access</string>
+    <string name="subtitles_grant_subfolder">Grant subtitle subfolder</string>
+    <string name="picture_enhance_hdr_disabled">Picture Enhance is disabled for HDR videos to preserve HDR tone mapping.</string>
+    <string name="player_resume_prompt">Resume from %1$s?</string>
+    <string name="player_finished_title">Finished watching</string>
+    <string name="vault_moving_title">Moving to Hidden Vault…</string>
+    <string name="more_favorites">Favorites</string>
+    <string name="more_gesture_guide">Gesture Guide</string>
+    <string name="more_background_help">Background Playback Help</string>
+    <string name="more_diagnostics">Diagnostics &amp; Self-Test</string>
+    <string name="empty_no_videos_title">No Videos Found</string>
+    <string name="empty_no_folders_title">No Video Folders Found</string>
+    <string name="permission_videos_title">Access Your Videos</string>
+    <string name="permission_music_title">Access Your Music</string>
+    <string name="permission_allow_media">Allow Media Access</string>
 </resources>

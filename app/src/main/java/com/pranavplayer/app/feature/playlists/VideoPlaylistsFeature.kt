@@ -12,14 +12,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -30,12 +28,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,12 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import com.pranavplayer.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,12 +78,26 @@ import com.pranavplayer.app.core.database.PlaylistWithCount
 import com.pranavplayer.app.core.database.VaultDao
 import com.pranavplayer.app.core.database.VideoPlaybackStateEntity
 import com.pranavplayer.app.core.database.WatchLogDao
-import com.pranavplayer.app.core.datastore.UserPreferences
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.FiberNew
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import com.pranavplayer.app.core.media.FormatUtils
+import com.pranavplayer.app.core.media.MusicTrack
+import com.pranavplayer.app.core.media.SmartPlaylistEngine
+import com.pranavplayer.app.core.media.SmartPlaylistKind
+import com.pranavplayer.app.core.media.VideoItem
+import com.pranavplayer.app.core.ui.components.AlbumArtwork
 import com.pranavplayer.app.core.ui.components.EmptyStateView
 import com.pranavplayer.app.core.ui.components.MediaThumbnail
+import com.pranavplayer.app.core.ui.motion.pressCardScale
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
+import com.pranavplayer.app.core.ui.theme.PranavShapes
+import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
@@ -142,11 +150,9 @@ class VideoPlaylistsViewModel @Inject constructor(
 @Composable
 fun VideoPlaylistsTab(
     state: VideoPlaylistsUiState,
-    onOpenFavorites: () -> Unit,
-    onOpenWatchLog: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onOpenVault: () -> Unit,
-    onOpenStudio: () -> Unit = {},
+    allVideos: List<VideoItem> = emptyList(),
+    allTracks: List<MusicTrack> = emptyList(),
+    onOpenSmartPlaylist: (SmartPlaylistKind) -> Unit = {},
     onOpenPlaylist: (PlaylistWithCount) -> Unit,
     onCreatePlaylist: (String) -> Unit,
     onRenamePlaylist: (Long, String) -> Unit,
@@ -161,53 +167,62 @@ fun VideoPlaylistsTab(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "quick_collections") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CollectionTile(Icons.Rounded.Movie, "Watch Log", "${state.watchLogCount} titles", MaterialTheme.colorScheme.primary, onOpenWatchLog, Modifier.weight(1f))
-                    CollectionTile(Icons.Rounded.Favorite, "Favorites", "${state.favorites.size} videos", Color(0xFFF43F5E), onOpenFavorites, Modifier.weight(1f))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CollectionTile(Icons.Rounded.History, "History", "${state.history.size} played", MaterialTheme.colorScheme.secondary, onOpenHistory, Modifier.weight(1f))
-                    if (!state.stealthMode) {
-                        CollectionTile(Icons.Rounded.Lock, "Hidden Vault", "${state.vaultCount} locked", MaterialTheme.colorScheme.tertiary, onOpenVault, Modifier.weight(1f))
+        item(key = "smart_hdr") {
+            Text(stringResource(R.string.feature_smart_playlists), style = MaterialTheme.typography.titleMedium)
+        }
+        items(SmartPlaylistKind.entries, key = { it.id }) { kind ->
+            val vCount = remember(kind, allVideos) { SmartPlaylistEngine.videosFor(kind, allVideos).size }
+            val mCount = remember(kind, allTracks) { SmartPlaylistEngine.tracksFor(kind, allTracks).size }
+            val (icon, titleRes) = when (kind) {
+                SmartPlaylistKind.RECENTLY_ADDED -> Icons.Rounded.FiberNew to R.string.smart_recently_added
+                SmartPlaylistKind.MOST_PLAYED -> Icons.Rounded.TrendingUp to R.string.smart_most_played
+                SmartPlaylistKind.NEVER_PLAYED -> Icons.Rounded.AutoAwesome to R.string.smart_never_played
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { onOpenSmartPlaylist(kind) },
+                shape = PranavShapes.Card,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(titleRes), style = MaterialTheme.typography.titleMedium)
+                        Text("$vCount videos · $mCount songs", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Icon(Icons.Rounded.PlayArrow, "Open ${kind.label}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
 
-        item(key = "offline_studio_card") {
-            CollectionTile(
-                Icons.Rounded.AutoFixHigh,
-                "Offline Media Studio",
-                "Extract Audio · Trim Clips · Duplicate Finder",
-                MaterialTheme.colorScheme.primary,
-                onOpenStudio,
-                Modifier.fillMaxWidth(),
-            )
-        }
-
         item(key = "pl_hdr") {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Video Playlists", style = MaterialTheme.typography.titleMedium)
-                FilledTonalButton(onClick = { showCreate = true }, shape = RoundedCornerShape(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("Your Playlists", style = MaterialTheme.typography.titleMedium)
+                FilledTonalButton(onClick = { showCreate = true }, shape = PranavShapes.Card) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("New")
+                    Text("New Playlist")
                 }
             }
         }
 
         if (state.playlists.isEmpty()) {
             item(key = "empty_pl") {
-                EmptyStateView(Icons.AutoMirrored.Rounded.PlaylistPlay, "No Video Playlists", "Create watchlists or long-press videos to group them.", "Create Playlist", { showCreate = true })
+                EmptyStateView(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    title = "No Playlists Yet",
+                    subtitle = "Create a playlist to group movies, episodes, or study videos.",
+                    actionLabel = "Create Playlist",
+                    onAction = { showCreate = true },
+                )
             }
         } else {
             items(state.playlists, key = { it.id }) { pl ->
                 var menu by remember { mutableStateOf(false) }
                 Surface(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onOpenPlaylist(pl) },
-                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { onOpenPlaylist(pl) },
+                    shape = PranavShapes.Card,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
                 ) {
@@ -215,11 +230,11 @@ fun VideoPlaylistsTab(
                         Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(pl.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${pl.itemCount} videos", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(pl.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("${pl.itemCount} item(s)", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options") }
+                            IconButton(onClick = { menu = true }, modifier = Modifier.size(PranavSpace.MinTouchTarget)) { Icon(Icons.Rounded.MoreVert, "Options for ${pl.name}") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) }, onClick = { menu = false; renameTarget = pl })
                                 DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDeletePlaylist(pl.id) })
@@ -253,27 +268,6 @@ fun VideoPlaylistsTab(
     }
 }
 
-@Composable
-private fun CollectionTile(icon: ImageVector, title: String, subtitle: String, accent: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = RoundedCornerShape(10.dp), color = accent.copy(alpha = 0.16f), modifier = Modifier.size(38.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(icon, null, tint = accent, modifier = Modifier.size(20.dp)) }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
@@ -301,7 +295,14 @@ fun PlaylistDetailScreen(
         },
     ) { padding ->
         if (ordered.isEmpty()) {
-            EmptyStateView(Icons.AutoMirrored.Rounded.PlaylistPlay, "Playlist is Empty", "Add videos from any item menu.", modifier = Modifier.padding(padding))
+            EmptyStateView(
+                icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                title = "Playlist is Empty",
+                subtitle = "Long-press any video or open its 3-dot menu to add items here.",
+                actionLabel = "Back",
+                onAction = onBack,
+                modifier = Modifier.padding(padding),
+            )
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(ordered, key = { _, it -> it.id }) { idx, item ->
@@ -311,16 +312,16 @@ fun PlaylistDetailScreen(
                             .fillMaxWidth()
                             .zIndex(if (dragging) 1f else 0f)
                             .graphicsLayer { translationY = if (dragging) dragY else 0f }
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(PranavShapes.Card)
                             .clickable { onPlayUri(item.uri, item.displayName, item.mediaKey) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = PranavShapes.Card,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         border = BorderStroke(1.dp, if (dragging) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
                     ) {
                         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                Icons.Rounded.DragHandle, "Reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(28.dp).padding(end = 6.dp).pointerInput(item.id) {
+                                Icons.Rounded.DragHandle, "Drag to reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(32.dp).padding(end = 6.dp).pointerInput(item.id) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); draggingIdx = ordered.indexOfFirst { it.id == item.id }; dragY = 0f },
                                         onDragEnd = { draggingIdx = null; dragY = 0f; viewModel.reorderItems(playlistId, ordered.map { it.id }) },
@@ -334,15 +335,120 @@ fun PlaylistDetailScreen(
                                     )
                                 },
                             )
-                            MediaThumbnail(Uri.parse(item.uri), item.displayName, Modifier.size(width = 72.dp, height = 44.dp).clip(RoundedCornerShape(8.dp)))
+                            MediaThumbnail(Uri.parse(item.uri), item.displayName, Modifier.size(width = 72.dp, height = 44.dp).clip(PranavShapes.Thumbnail))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(item.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(FormatUtils.formatDuration(item.durationMs), style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (idx > 0) IconButton(onClick = { ordered.add(idx - 1, ordered.removeAt(idx)); viewModel.reorderItems(playlistId, ordered.map { it.id }) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Rounded.ArrowUpward, null, Modifier.size(16.dp)) }
-                            if (idx < ordered.lastIndex) IconButton(onClick = { ordered.add(idx + 1, ordered.removeAt(idx)); viewModel.reorderItems(playlistId, ordered.map { it.id }) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Rounded.ArrowDownward, null, Modifier.size(16.dp)) }
-                            IconButton(onClick = { viewModel.removeItem(item.id) }, modifier = Modifier.size(30.dp)) { Icon(Icons.Rounded.DeleteOutline, "Remove", Modifier.size(18.dp)) }
+                            if (idx > 0) IconButton(onClick = { ordered.add(idx - 1, ordered.removeAt(idx)); viewModel.reorderItems(playlistId, ordered.map { it.id }) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.ArrowUpward, "Move up", Modifier.size(18.dp)) }
+                            if (idx < ordered.lastIndex) IconButton(onClick = { ordered.add(idx + 1, ordered.removeAt(idx)); viewModel.reorderItems(playlistId, ordered.map { it.id }) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.ArrowDownward, "Move down", Modifier.size(18.dp)) }
+                            IconButton(onClick = { viewModel.removeItem(item.id) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.DeleteOutline, "Remove", Modifier.size(18.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Phase 5 (Item 5): Smart Playlist detail screen showing live Recently Added, Most Played, or Never Played videos & music.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SmartPlaylistDetailScreen(
+    kind: SmartPlaylistKind,
+    allVideos: List<VideoItem>,
+    allTracks: List<MusicTrack>,
+    cleanTitleMode: Boolean,
+    onBack: () -> Unit,
+    onPlayVideo: (VideoItem) -> Unit,
+    onPlayTracks: (List<MusicTrack>, Int) -> Unit,
+) {
+    val videos = remember(kind, allVideos) { SmartPlaylistEngine.videosFor(kind, allVideos) }
+    val tracks = remember(kind, allTracks) { SmartPlaylistEngine.tracksFor(kind, allTracks) }
+    var tab by remember { mutableStateOf(0) } // 0 = Videos, 1 = Music
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(kind.label, fontWeight = FontWeight.SemiBold)
+                        Text(kind.subtitle, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            PrimaryTabRow(selectedTabIndex = tab, containerColor = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.primary) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Videos (${videos.size})") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Music (${tracks.size})") })
+            }
+            if (tab == 0) {
+                if (videos.isEmpty()) {
+                    EmptyStateView(Icons.AutoMirrored.Rounded.PlaylistPlay, "No Videos Yet", "Videos matching \"${kind.label}\" will appear here automatically.", "Back", onBack)
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+                        items(videos, key = { it.mediaKey }) { v ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { onPlayVideo(v) },
+                                shape = PranavShapes.Card,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    MediaThumbnail(v.uri, v.effectiveTitle(cleanTitleMode), Modifier.size(width = 86.dp, height = 52.dp).clip(PranavShapes.Thumbnail), customImagePath = v.customThumbnailPath)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(v.effectiveTitle(cleanTitleMode), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            buildString {
+                                                append(FormatUtils.formatDuration(v.durationMs))
+                                                if (v.playCount > 0) append(" · Played ${v.playCount}×")
+                                            },
+                                            style = TabularLabelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (tracks.isEmpty()) {
+                    EmptyStateView(Icons.Rounded.MusicNote, "No Songs Yet", "Songs matching \"${kind.label}\" will appear here automatically.", "Back", onBack)
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+                        itemsIndexed(tracks, key = { _, t -> t.mediaKey }) { idx, track ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { onPlayTracks(tracks, idx) },
+                                shape = PranavShapes.Card,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    AlbumArtwork(track.albumArtUri, track.title, Modifier.size(48.dp).clip(PranavShapes.Thumbnail), customImagePath = track.customThumbnailPath)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(track.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            buildString {
+                                                append(track.artist)
+                                                if (track.playCount > 0) append(" · Played ${track.playCount}×")
+                                            },
+                                            style = TabularLabelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -374,28 +480,24 @@ fun FavoritesAndHistoryScreen(
         },
     ) { padding ->
         if (items.isEmpty()) {
-            EmptyStateView(Icons.Rounded.History, "Nothing Here Yet", "Played or favorited videos appear here.", modifier = Modifier.padding(padding))
+            EmptyStateView(Icons.Rounded.History, "Nothing Here Yet", "Played or favorited videos appear here.", "Back", onBack, modifier = Modifier.padding(padding))
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(items, key = { it.mediaKey }) { entry ->
                     Surface(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPlay(entry) },
-                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().pressCardScale().clip(PranavShapes.Card).clickable { onPlay(entry) },
+                        shape = PranavShapes.Card,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
                     ) {
                         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            MediaThumbnail(Uri.parse(entry.uri), entry.displayName, Modifier.size(width = 86.dp, height = 52.dp).clip(RoundedCornerShape(10.dp)))
+                            MediaThumbnail(Uri.parse(entry.uri), entry.displayName, Modifier.size(width = 86.dp, height = 52.dp).clip(PranavShapes.Thumbnail))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(entry.cleanTitle.ifBlank { entry.displayName.substringBeforeLast('.') }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    if (entry.isWatched) "Watched" else FormatUtils.formatRemaining(entry.durationMs, entry.positionMs),
-                                    style = TabularLabelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Text(entry.cleanTitle.ifBlank { entry.displayName.substringBeforeLast('.') }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(if (entry.isWatched) "Watched" else FormatUtils.formatRemaining(entry.durationMs, entry.positionMs), style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (onRemove != null) IconButton(onClick = { onRemove(entry.mediaKey) }) { Icon(Icons.Rounded.DeleteOutline, "Remove") }
+                            if (onRemove != null) IconButton(onClick = { onRemove(entry.mediaKey) }, modifier = Modifier.size(PranavSpace.MinTouchTarget)) { Icon(Icons.Rounded.DeleteOutline, "Remove") }
                         }
                     }
                 }

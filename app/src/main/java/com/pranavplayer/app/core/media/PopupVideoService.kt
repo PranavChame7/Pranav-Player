@@ -35,11 +35,18 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaStyleNotificationHelper
 import androidx.media3.ui.SubtitleView
 import com.pranavplayer.app.MainActivity
+import com.pranavplayer.app.R
 import com.pranavplayer.app.core.datastore.UserPreferencesRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlin.math.abs
@@ -75,6 +82,7 @@ class PopupVideoService : Service() {
     private var muteBtn: ImageButton? = null
     private var layoutParams: WindowManager.LayoutParams? = null
 
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private var aspectRatio = 16f / 9f
     private var isHudVisible = true
@@ -86,22 +94,44 @@ class PopupVideoService : Service() {
     private val subTickerRunnable = object : Runnable {
         override fun run() {
             val player = sessionManager.currentPlayer ?: return
-            val pos = player.currentPosition
             val cues = sessionManager.externalSubCues.value
-            val active = cues.firstOrNull { pos in it.startMs..it.endMs }?.text
+            val pos = player.currentPosition
+            val active = if (cues.isEmpty()) null else com.pranavplayer.app.feature.player.SubtitleCueLookup.activeCueText(cues, pos)
             extSubTextView?.apply {
                 text = active.orEmpty()
                 visibility = if (isMinimizedToEdge || active.isNullOrBlank()) View.GONE else View.VISIBLE
             }
-            handler.postDelayed(this, 250L)
+            if (player.isPlaying && cues.isNotEmpty()) {
+                handler.postDelayed(this, 50L)
+            }
+        }
+    }
+
+    private fun kickSubtitleTicker() {
+        handler.removeCallbacks(subTickerRunnable)
+        val player = sessionManager.currentPlayer ?: return
+        if (player.isPlaying && sessionManager.externalSubCues.value.isNotEmpty()) {
+            handler.post(subTickerRunnable)
+        }
+    }
+
+    private fun refreshForegroundNotification() {
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIFICATION_ID, buildForegroundNotification())
         }
     }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             playPauseBtn?.setImageResource(
-                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+                if (isPlaying) R.drawable.ic_popup_pause else R.drawable.ic_popup_play
             )
+            if (isPlaying) {
+                kickSubtitleTicker()
+            } else {
+                handler.removeCallbacks(subTickerRunnable)
+            }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -164,8 +194,10 @@ class PopupVideoService : Service() {
             aspectRatio = (vs.width.toFloat() / vs.height.toFloat()).coerceIn(0.45f, 2.5f)
         }
         val dm = resources.displayMetrics
-        val prefWidthDp = runCatching { runBlocking { preferencesRepository.preferencesFlow.first().popupWidthDp } }.getOrDefault(260).coerceIn(180, 380)
-        val defaultW = if (aspectRatio < 0.9f) dp((prefWidthDp * 0.72f).roundToInt().coerceAtLeast(160)) else dp(prefWidthDp)
+        val cachedWidthDp = getSharedPreferences(POPUP_CACHE_PREFS, MODE_PRIVATE)
+            .getInt(KEY_POPUP_WIDTH_DP, 260)
+            .coerceIn(180, 380)
+        val defaultW = if (aspectRatio < 0.9f) dp((cachedWidthDp * 0.72f).roundToInt().coerceAtLeast(160)) else dp(cachedWidthDp)
         val initWidth = defaultW.coerceAtMost((dm.widthPixels * 0.85f).roundToInt())
         savedWidthPx = initWidth
         val initHeight = (initWidth / aspectRatio).roundToInt().coerceIn(dp(110), (dm.heightPixels * 0.65f).roundToInt())
@@ -186,8 +218,8 @@ class PopupVideoService : Service() {
         val root = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.BLACK)
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(60, 0, 229, 255))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.argb(120, 255, 181, 71))
             }
             clipToOutline = true
             elevation = dp(10).toFloat()
@@ -239,28 +271,28 @@ class PopupVideoService : Service() {
         }
         hudOverlay = hud
 
-        // Top row: Minimize to Edge Pill | Expand Fullscreen | Close
+        // Top row: Mute | Minimize to Edge Pill | Expand Fullscreen | Close
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        topBar.addView(makeIconButton(android.R.drawable.ic_media_ff, "Mute") {
+        topBar.addView(makeIconButton(R.drawable.ic_popup_volume_on, "Mute") {
             isMuted = !isMuted
             player.volume = if (isMuted) 0f else 1f
-            muteBtn?.alpha = if (isMuted) 0.45f else 1f
+            muteBtn?.setImageResource(if (isMuted) R.drawable.ic_popup_volume_off else R.drawable.ic_popup_volume_on)
+            muteBtn?.setColorFilter(if (isMuted) Color.rgb(255, 181, 71) else Color.rgb(242, 244, 248))
             scheduleHudHide()
         }.also {
-            it.setImageResource(android.R.drawable.ic_lock_silent_mode_off)
             muteBtn = it
         })
-        topBar.addView(makeIconButton(android.R.drawable.ic_menu_revert, "Minimize to Edge") {
+        topBar.addView(makeIconButton(R.drawable.ic_popup_minimize, "Minimize to Edge") {
             minimizeToSideEdge()
         })
-        topBar.addView(makeIconButton(android.R.drawable.ic_menu_crop, "Expand Fullscreen") {
+        topBar.addView(makeIconButton(R.drawable.ic_popup_fullscreen, "Expand Fullscreen") {
             expandBackToFullscreen()
         })
-        topBar.addView(makeIconButton(android.R.drawable.ic_menu_close_clear_cancel, "Close Pop-Up") {
+        topBar.addView(makeIconButton(R.drawable.ic_popup_close, "Close Pop-Up") {
             sessionManager.forceReleaseAll()
             stopSelf()
         })
@@ -271,24 +303,28 @@ class PopupVideoService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        centerRow.addView(makeIconButton(android.R.drawable.ic_media_previous, "Previous") {
-            sessionManager.switchSiblingInPopup(-1)
+        centerRow.addView(makeIconButton(R.drawable.ic_popup_prev, "Previous") {
+            if (sessionManager.switchSiblingInPopup(-1)) {
+                refreshForegroundNotification()
+                kickSubtitleTicker()
+            }
             scheduleHudHide()
         })
-        centerRow.addView(makeIconButton(android.R.drawable.ic_media_rew, "-10s") {
+        centerRow.addView(makeIconButton(R.drawable.ic_popup_rew10, "-10s") {
             player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
             scheduleHudHide()
         })
         val ppBtn = makeIconButton(
-            if (player.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            if (player.isPlaying) R.drawable.ic_popup_pause else R.drawable.ic_popup_play,
             "Play/Pause",
+            tint = Color.rgb(255, 181, 71),
         ) {
             if (player.isPlaying) player.pause() else player.play()
             scheduleHudHide()
         }
         playPauseBtn = ppBtn
         centerRow.addView(ppBtn)
-        centerRow.addView(makeIconButton(android.R.drawable.ic_media_ff, "+10s") {
+        centerRow.addView(makeIconButton(R.drawable.ic_popup_ff10, "+10s") {
             val safeDur = com.pranavplayer.app.feature.player.PlayerSeekMath.resolveSafeDuration(
                 player.duration,
                 sessionManager.activeMeta.value?.fallbackDurationMs ?: 0L,
@@ -297,16 +333,19 @@ class PopupVideoService : Service() {
             player.seekTo(if (safeDur > 0L) rawTarget.coerceAtMost(safeDur) else rawTarget)
             scheduleHudHide()
         })
-        centerRow.addView(makeIconButton(android.R.drawable.ic_media_next, "Next") {
-            sessionManager.switchSiblingInPopup(1)
+        centerRow.addView(makeIconButton(R.drawable.ic_popup_next, "Next") {
+            if (sessionManager.switchSiblingInPopup(1)) {
+                refreshForegroundNotification()
+                kickSubtitleTicker()
+            }
             scheduleHudHide()
         })
         hud.addView(centerRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
 
-        // Bottom-right corner resize handle
+        // Bottom-right corner resize handle (Cinema Amber accent)
         val resizeHandle = View(this).apply {
             background = GradientDrawable().apply {
-                setColor(Color.argb(180, 0, 229, 255))
+                setColor(Color.argb(215, 255, 181, 71))
                 cornerRadius = dp(6).toFloat()
             }
         }
@@ -336,16 +375,16 @@ class PopupVideoService : Service() {
         )
         root.addView(hud, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        // 5. Minimized Side-Edge Pill (tucks video to screen edge while audio plays)
+        // 5. Minimized Side-Edge Pill (tucks video to screen edge while audio plays — quiet Cinema surface + Amber rim)
         val pill = TextView(this).apply {
             text = "▶"
-            setTextColor(Color.WHITE)
+            setTextColor(Color.rgb(255, 181, 71))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.argb(230, 14, 24, 38))
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.rgb(0, 229, 255))
+                setColor(Color.argb(238, 20, 26, 36))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.rgb(255, 181, 71))
             }
             visibility = View.GONE
             setOnClickListener { restoreFromSideEdge() }
@@ -417,7 +456,21 @@ class PopupVideoService : Service() {
             return
         }
         scheduleHudHide()
-        handler.post(subTickerRunnable)
+        kickSubtitleTicker()
+        // Refresh popup width asynchronously off the main thread and update cached value
+        serviceScope.launch {
+            val latestDp = withContext(Dispatchers.IO) {
+                runCatching { preferencesRepository.preferencesFlow.first().popupWidthDp }.getOrNull()
+            }?.coerceIn(180, 380) ?: return@launch
+            getSharedPreferences(POPUP_CACHE_PREFS, MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_POPUP_WIDTH_DP, latestDp)
+                .apply()
+            if (latestDp != cachedWidthDp && !isMinimizedToEdge) {
+                val targetW = if (aspectRatio < 0.9f) dp((latestDp * 0.72f).roundToInt().coerceAtLeast(160)) else dp(latestDp)
+                resizeWindow(targetW.coerceAtMost((dm.widthPixels * 0.85f).roundToInt()))
+            }
+        }
     }
 
     private fun resizeWindow(targetWidthPx: Int) {
@@ -514,14 +567,19 @@ class PopupVideoService : Service() {
         handler.postDelayed(hideHudRunnable, 3_000L)
     }
 
-    private fun makeIconButton(resId: Int, desc: String, onClick: () -> Unit): ImageButton =
+    private fun makeIconButton(
+        resId: Int,
+        desc: String,
+        tint: Int = Color.rgb(242, 244, 248),
+        onClick: () -> Unit,
+    ): ImageButton =
         ImageButton(this).apply {
             setImageResource(resId)
             contentDescription = desc
-            setColorFilter(Color.WHITE)
+            setColorFilter(tint)
             setBackgroundColor(Color.TRANSPARENT)
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             setOnClickListener { onClick() }
         }
 
@@ -547,17 +605,21 @@ class PopupVideoService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val title = sessionManager.activeMeta.value?.mediaTitle ?: "Pop-Up Video"
-        return NotificationCompat.Builder(this, POPUP_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+        val builder = NotificationCompat.Builder(this, POPUP_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_popup_play)
             .setContentTitle(title)
             .setContentText("Floating video player active")
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_menu_crop, "Fullscreen", expandPi)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Close", closePi)
-            .build()
+            .addAction(R.drawable.ic_popup_fullscreen, "Fullscreen", expandPi)
+            .addAction(R.drawable.ic_popup_close, "Close", closePi)
+        sessionManager.videoMediaSession?.let { session ->
+            builder.setStyle(MediaStyleNotificationHelper.MediaStyle(session))
+        }
+        return builder.build()
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         handler.removeCallbacksAndMessages(null)
         sessionManager.currentPlayer?.removeListener(playerListener)
         surfaceView?.let { sessionManager.currentPlayer?.clearVideoSurfaceView(it) }
@@ -571,6 +633,8 @@ class PopupVideoService : Service() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
 
     companion object {
+        const val POPUP_CACHE_PREFS = "pranav_popup_cache_prefs"
+        const val KEY_POPUP_WIDTH_DP = "popup_width_dp"
         private const val POPUP_CHANNEL_ID = "pranav_popup_video_channel"
         private const val NOTIFICATION_ID = 4205
         const val ACTION_START = "com.pranavplayer.action.POPUP_START"

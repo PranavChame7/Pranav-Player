@@ -8,37 +8,35 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import com.pranavplayer.app.core.media.PopupVideoService
-import android.os.Environment
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.Sort
@@ -48,13 +46,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -65,14 +62,23 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -82,14 +88,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -99,59 +101,67 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.compose.ui.res.stringResource
+import com.pranavplayer.app.MainActivity
+import com.pranavplayer.app.R
 import com.pranavplayer.app.core.datastore.FolderViewMode
-import com.pranavplayer.app.core.datastore.VaultSecretGesture
 import com.pranavplayer.app.core.datastore.VideoLayoutMode
+import com.pranavplayer.app.core.media.MusicTrack
 import com.pranavplayer.app.core.media.PopupSiblingItem
+import com.pranavplayer.app.core.media.PopupVideoService
+import com.pranavplayer.app.core.media.SmartPlaylistKind
 import com.pranavplayer.app.core.media.VideoItem
 import com.pranavplayer.app.core.ui.components.AddToPlaylistDialog
 import com.pranavplayer.app.core.ui.components.DeleteConfirmDialog
+import com.pranavplayer.app.core.ui.components.EditTitleDialog
 import com.pranavplayer.app.core.ui.components.FolderSortBottomSheet
 import com.pranavplayer.app.core.ui.components.MediaInfoBottomSheet
 import com.pranavplayer.app.core.ui.components.PermissionGateView
 import com.pranavplayer.app.core.ui.components.RenameDialog
 import com.pranavplayer.app.core.ui.components.ResumeLastVideoFab
 import com.pranavplayer.app.core.ui.components.SortAndFilterBottomSheet
-import com.pranavplayer.app.core.ui.components.LiquidSegmentedPill
 import com.pranavplayer.app.core.ui.components.VaultHeaderUnlockTitle
 import com.pranavplayer.app.core.ui.components.VideoActionsBottomSheet
+import com.pranavplayer.app.core.ui.motion.LocalPranavMotionConfig
 import com.pranavplayer.app.core.ui.motion.PranavMotion
 import com.pranavplayer.app.feature.diagnostics.DiagnosticsScreen
+import com.pranavplayer.app.feature.library.ExternalStorageBrowserScreen
 import com.pranavplayer.app.feature.library.FolderDetailScreen
-import com.pranavplayer.app.feature.library.FoldersTab
 import com.pranavplayer.app.feature.library.LibraryEvent
 import com.pranavplayer.app.feature.library.LibraryViewModel
-import com.pranavplayer.app.feature.library.CinemaTab
 import com.pranavplayer.app.feature.library.SeriesDetailScreen
-import com.pranavplayer.app.feature.library.VideosTab
+import com.pranavplayer.app.feature.library.StorageCleanerScreen
+import com.pranavplayer.app.feature.library.VideoHomeScreen
+import com.pranavplayer.app.feature.library.VideoSubTab
 import com.pranavplayer.app.feature.library.WatchLogScreen
+import com.pranavplayer.app.feature.more.MoreScreen
+import com.pranavplayer.app.feature.music.AudioTagEditorSheet
 import com.pranavplayer.app.feature.music.DockedMiniPlayer
 import com.pranavplayer.app.feature.music.MusicControllerViewModel
 import com.pranavplayer.app.feature.music.MusicLibraryView
 import com.pranavplayer.app.feature.music.MusicSubTab
 import com.pranavplayer.app.feature.music.NowPlayingScreen
+import com.pranavplayer.app.feature.onboarding.GestureGuideScreen
+import com.pranavplayer.app.feature.onboarding.OnboardingQuickStartSheet
 import com.pranavplayer.app.feature.player.VideoPlayerScreen
 import com.pranavplayer.app.feature.playlists.FavoritesAndHistoryScreen
 import com.pranavplayer.app.feature.playlists.PlaylistDetailScreen
+import com.pranavplayer.app.feature.playlists.SmartPlaylistDetailScreen
 import com.pranavplayer.app.feature.playlists.VideoPlaylistsTab
 import com.pranavplayer.app.feature.playlists.VideoPlaylistsViewModel
-import androidx.activity.compose.ReportDrawnWhen
-import com.pranavplayer.app.MainActivity
-import com.pranavplayer.app.feature.onboarding.GestureGuideScreen
-import com.pranavplayer.app.feature.onboarding.OnboardingQuickStartSheet
-import com.pranavplayer.app.feature.studio.OfflineStudioScreen
 import com.pranavplayer.app.feature.settings.HyperOsGuardScreen
+import com.pranavplayer.app.feature.settings.LicencesScreen
 import com.pranavplayer.app.feature.settings.SettingsScreen
+import com.pranavplayer.app.feature.studio.OfflineStudioScreen
 import com.pranavplayer.app.feature.vault.StealthVaultScreen
 import kotlinx.coroutines.launch
 
-enum class AppSection(val label: String) { VIDEO("Video"), MUSIC("Music") }
-
-enum class VideoHomeTab(val label: String, val icon: ImageVector) {
-    CINEMA("Cinema", Icons.Rounded.VideoLibrary),
-    FOLDERS("Folders", Icons.Rounded.Folder),
-    WATCH_LOG("Watch Log", Icons.Rounded.History),
-    PLAYLISTS("Playlists", Icons.AutoMirrored.Rounded.PlaylistPlay),
+/** Phase 4 Navigation: Four bottom items (Videos, Music, Playlists, More). */
+enum class MainDestination(val label: String, val labelRes: Int, val icon: ImageVector) {
+    VIDEOS("Videos", R.string.nav_videos, Icons.Rounded.VideoLibrary),
+    MUSIC("Music", R.string.nav_music, Icons.Rounded.MusicNote),
+    PLAYLISTS("Playlists", R.string.nav_playlists, Icons.AutoMirrored.Rounded.PlaylistPlay),
+    MORE("More", R.string.nav_more, Icons.Rounded.MoreHoriz),
 }
 
 object Routes {
@@ -159,6 +169,9 @@ object Routes {
     const val FOLDER_DETAIL = "folder/{path}/{name}"
     const val SERIES_DETAIL = "series/{show}"
     const val PLAYLIST_DETAIL = "playlist/{id}/{name}"
+    const val SMART_PLAYLIST = "smart_playlist/{kind}"
+    const val STORAGE_BROWSER = "storage_browser"
+    const val STORAGE_CLEANER = "storage_cleaner"
     const val WATCH_LOG = "watch_log"
     const val FAVORITES = "favorites"
     const val HISTORY = "history"
@@ -167,13 +180,15 @@ object Routes {
     const val SETTINGS = "settings"
     const val HYPEROS_GUARD = "hyperos_guard"
     const val DIAGNOSTICS = "diagnostics"
+    const val LICENCES = "licences"
     const val STUDIO = "studio"
     const val GESTURE_GUIDE = "gesture_guide"
-    const val PLAYER = "player?uri={uri}&title={title}&raw={raw}&key={key}&path={path}&zero={zero}&vault={vault}&cinema={cinema}"
+    const val PLAYER = "player?uri={uri}&title={title}&raw={raw}&key={key}&path={path}&zero={zero}&vault={vault}&cinema={cinema}&playlist={playlist}&mime={mime}&size={size}"
 
     fun folderDetail(path: String, name: String) = "folder/${Uri.encode(path)}/${Uri.encode(name)}"
     fun seriesDetail(show: String) = "series/${Uri.encode(show)}"
     fun playlistDetail(id: Long, name: String) = "playlist/$id/${Uri.encode(name)}"
+    fun smartPlaylist(kind: SmartPlaylistKind) = "smart_playlist/${kind.name}"
     fun player(
         uri: String,
         title: String,
@@ -183,11 +198,21 @@ object Routes {
         fromZero: Boolean = false,
         isVault: Boolean = false,
         fromCinema: Boolean = false,
-    ) = "player?uri=${Uri.encode(uri)}&title=${Uri.encode(title)}&raw=${Uri.encode(rawName)}&key=${Uri.encode(key)}&path=${Uri.encode(absPath)}&zero=$fromZero&vault=$isVault&cinema=$fromCinema"
+        isPlaylist: Boolean = false,
+        mimeType: String = "",
+        sizeBytes: Long = 0L,
+    ) = "player?uri=${Uri.encode(uri)}&title=${Uri.encode(title)}&raw=${Uri.encode(rawName)}&key=${Uri.encode(key)}&path=${Uri.encode(absPath)}&zero=$fromZero&vault=$isVault&cinema=$fromCinema&playlist=$isPlaylist&mime=${Uri.encode(mimeType)}&size=$sizeBytes"
 }
 
 @Immutable
-data class ExternalPlayRequest(val uri: String, val title: String, val isAudio: Boolean)
+data class ExternalPlayRequest(
+    val uri: String,
+    val title: String,
+    val displayName: String = title,
+    val sizeBytes: Long = 0L,
+    val isAudio: Boolean = false,
+    val mimeType: String = "",
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -206,38 +231,63 @@ fun PranavAppRoot(
     val navController = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
 
+    val motion = LocalPranavMotionConfig.current
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val musicState by musicViewModel.uiState.collectAsStateWithLifecycle()
     val playlistsState by playlistsViewModel.uiState.collectAsStateWithLifecycle()
     val mediaInfoState by libraryViewModel.mediaInfoState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val cleanerDuplicateGroups by libraryViewModel.duplicateGroups.collectAsStateWithLifecycle()
+    val isScanningDuplicates by libraryViewModel.isScanningDuplicates.collectAsStateWithLifecycle()
+    val vaultTransferProgress by libraryViewModel.vaultTransferProgress.collectAsStateWithLifecycle()
 
     val requiredPerms = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO,
+            )
+            else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
     }
 
-    fun checkVideoPerm(): Boolean {
+    fun checkFullVideoPerm(): Boolean {
         val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
-        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager())
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
     }
+
+    fun checkPartialVideoPerm(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !checkFullVideoPerm() &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
 
     fun checkAudioPerm(): Boolean {
         val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager())
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun syncPermissionsNow() {
+        val fullVideo = checkFullVideoPerm()
+        val partialVideo = checkPartialVideoPerm()
+        libraryViewModel.onPermissionChanged(granted = fullVideo || partialVideo, isPartial = partialVideo)
+        musicViewModel.onPermissionChanged(checkAudioPerm())
     }
 
     ReportDrawnWhen { !libraryState.isLoading || !libraryState.hasPermission }
 
-    LaunchedEffect(Unit) {
-        libraryViewModel.onPermissionChanged(checkVideoPerm())
-        musicViewModel.onPermissionChanged(checkAudioPerm())
+    DisposableEffect(lifecycleOwner) {
+        syncPermissionsNow()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) syncPermissionsNow()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var backupReminderShown by remember { mutableStateOf(false) }
@@ -246,7 +296,7 @@ fun PranavAppRoot(
         val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
         if (!backupReminderShown && prefs.monthlyBackupReminder && prefs.lastBackupAt > 0L && (System.currentTimeMillis() - prefs.lastBackupAt) > thirtyDaysMs) {
             backupReminderShown = true
-            snackbar.showSnackbar("Backup reminder: It's been 30+ days since your last backup (Settings → Quick Backup).")
+            snackbar.showSnackbar("Backup reminder: It's been 30+ days since your last backup (Settings → Advanced).")
         }
     }
 
@@ -257,7 +307,11 @@ fun PranavAppRoot(
                 onShortcutConsumed()
             }
             MainActivity.ACTION_SHORTCUT_STUDIO -> {
-                navController.navigate(Routes.STUDIO)
+                if (libraryState.preferences.experimentalFeaturesEnabled) {
+                    navController.navigate(Routes.STUDIO)
+                } else {
+                    scope.launch { snackbar.showSnackbar("Enable Experimental Features in Settings → Advanced to use Offline Studio") }
+                }
                 onShortcutConsumed()
             }
             MainActivity.ACTION_SHORTCUT_RESUME_VIDEO -> {
@@ -268,8 +322,7 @@ fun PranavAppRoot(
                 } else {
                     val latest = libraryViewModel.getLatestResumableVideo()
                     if (latest != null) {
-                        val title = latest.cleanTitle.ifBlank { latest.displayName }
-                        navController.navigate(Routes.player(latest.uri, title, latest.displayName, latest.mediaKey))
+                        navController.navigate(Routes.player(latest.uri, latest.cleanTitle.ifBlank { latest.displayName }, latest.displayName, latest.mediaKey))
                     }
                     onShortcutConsumed()
                 }
@@ -278,23 +331,35 @@ fun PranavAppRoot(
     }
 
     val permsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        libraryViewModel.onPermissionChanged(checkVideoPerm())
-        musicViewModel.onPermissionChanged(checkAudioPerm())
+        syncPermissionsNow()
     }
 
     var pendingRename by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var pendingMoveToMovies by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var pendingAudioVaultDelete by remember { mutableStateOf(false) }
     val intentSenderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val approved = res.resultCode == Activity.RESULT_OK
-        if (approved) {
-            pendingRename?.let { (u, n) -> libraryViewModel.onRenamePermissionGranted(u, n) } ?: run {
-                libraryViewModel.onPendingVaultDeleteResult(true)
-                libraryViewModel.refresh()
-                musicViewModel.refresh()
+        when {
+            pendingRename != null -> {
+                if (approved) pendingRename?.let { (u, n) -> libraryViewModel.onRenamePermissionGranted(u, n) }
+                pendingRename = null
             }
-        } else if (pendingRename == null) {
-            libraryViewModel.onPendingVaultDeleteResult(false)
+            pendingMoveToMovies != null -> {
+                if (approved) pendingMoveToMovies?.let { (u, k) -> libraryViewModel.onMoveToMoviesPermissionGranted(u, k) }
+                pendingMoveToMovies = null
+            }
+            pendingAudioVaultDelete -> {
+                pendingAudioVaultDelete = false
+                musicViewModel.onPendingAudioVaultDeleteResult(approved)
+            }
+            else -> {
+                libraryViewModel.onPendingVaultDeleteResult(approved)
+                if (approved) {
+                    libraryViewModel.refresh()
+                    musicViewModel.refresh()
+                }
+            }
         }
-        pendingRename = null
     }
 
     LaunchedEffect(Unit) {
@@ -303,6 +368,7 @@ fun PranavAppRoot(
                 is LibraryEvent.Snackbar -> snackbar.showSnackbar(ev.message)
                 is LibraryEvent.LaunchIntentSender -> {
                     if (ev.pendingRenameUri != null && ev.pendingRenameName != null) pendingRename = ev.pendingRenameUri to ev.pendingRenameName
+                    if (ev.pendingMoveToMoviesUri != null && ev.pendingMoveToMoviesKey != null) pendingMoveToMovies = ev.pendingMoveToMoviesUri to ev.pendingMoveToMoviesKey
                     intentSenderLauncher.launch(IntentSenderRequest.Builder(ev.intentSender).build())
                 }
                 is LibraryEvent.ShareVideos -> shareUris(context, ev.uris)
@@ -316,24 +382,45 @@ fun PranavAppRoot(
 
     LaunchedEffect(externalPlayRequest) {
         externalPlayRequest?.let { req ->
-            val uri = req.uri; val title = req.title; val isAudio = req.isAudio
             onExternalRequestConsumed()
-            if (isAudio) {
-                musicViewModel.playVideoAsAudio(uri, title, 0L)
+            if (req.isAudio) {
+                musicViewModel.playVideoAsAudio(req.uri, req.title, 0L)
                 navController.navigate(Routes.NOW_PLAYING)
             } else {
-                navController.navigate(Routes.player(uri, title, title, uri))
+                val matched = libraryViewModel.resolveExternalVideoMatch(req.uri, req.displayName, req.sizeBytes)
+                if (matched != null) {
+                    navController.navigate(
+                        Routes.player(
+                            uri = matched.uri.toString(),
+                            title = matched.effectiveTitle(libraryState.preferences.cleanTitleMode),
+                            rawName = matched.displayName,
+                            key = matched.mediaKey,
+                            absPath = matched.absolutePath.orEmpty(),
+                            mimeType = matched.mimeType,
+                            sizeBytes = matched.sizeBytes,
+                        )
+                    )
+                } else {
+                    navController.navigate(
+                        Routes.player(
+                            uri = req.uri,
+                            title = req.title,
+                            rawName = req.displayName,
+                            key = req.uri,
+                            mimeType = req.mimeType,
+                            sizeBytes = req.sizeBytes,
+                        )
+                    )
+                }
             }
         }
     }
 
     var showOnboardingManually by remember { mutableStateOf(false) }
-    var customThumbTarget by remember { mutableStateOf<Pair<String, String>?>(null) } // (targetKey, targetType)
+    var customThumbTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val customThumbPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { imageUri ->
         val tgt = customThumbTarget
-        if (imageUri != null && tgt != null) {
-            libraryViewModel.setCustomThumbnailFromGallery(tgt.first, tgt.second, imageUri)
-        }
+        if (imageUri != null && tgt != null) libraryViewModel.setCustomThumbnailFromGallery(tgt.first, tgt.second, imageUri)
         customThumbTarget = null
     }
 
@@ -345,13 +432,21 @@ fun PranavAppRoot(
             val raw = b.getString(PopupVideoService.EXTRA_RAW).orEmpty()
             val k = b.getString(PopupVideoService.EXTRA_KEY).orEmpty()
             val p = b.getString(PopupVideoService.EXTRA_PATH).orEmpty()
-            if (u.isNotBlank()) {
-                navController.navigate(Routes.player(u, t, raw, k, p, fromZero = false))
-            }
+            if (u.isNotBlank()) navController.navigate(Routes.player(u, t, raw, k, p, fromZero = false))
         }
     }
 
     var activeActionVideo by remember { mutableStateOf<VideoItem?>(null) }
+    var editingTagTrack by remember { mutableStateOf<MusicTrack?>(null) }
+    var editTitleTarget by remember { mutableStateOf<VideoItem?>(null) }
+    var attachSubtitleTarget by remember { mutableStateOf<VideoItem?>(null) }
+    val attachSubtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { subUri ->
+        val tgt = attachSubtitleTarget
+        attachSubtitleTarget = null
+        if (subUri != null && tgt != null) {
+            libraryViewModel.attachSubtitleToVideo(tgt, subUri)
+        }
+    }
     var renameTarget by remember { mutableStateOf<VideoItem?>(null) }
     var deleteTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var playlistAddTargets by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
@@ -377,47 +472,46 @@ fun PranavAppRoot(
         navController = navController,
         startDestination = Routes.HOME,
         enterTransition = {
-            slideInHorizontally(PranavMotion.spatialDefault()) { it / 5 } + fadeIn(PranavMotion.effectDefault())
+            if (motion.isReduced) EnterTransition.None
+            else slideInHorizontally(PranavMotion.videoOpenSpec()) { it / 6 } + fadeIn(PranavMotion.playPauseMorphSpec())
         },
         exitTransition = {
-            slideOutHorizontally(PranavMotion.spatialDefault()) { -it / 8 } + fadeOut(PranavMotion.effectFast())
+            if (motion.isReduced) ExitTransition.None
+            else slideOutHorizontally(PranavMotion.videoOpenSpec()) { -it / 10 } + fadeOut(PranavMotion.playPauseMorphSpec())
         },
         popEnterTransition = {
-            slideInHorizontally(PranavMotion.spatialDefault()) { -it / 8 } + fadeIn(PranavMotion.effectDefault())
+            if (motion.isReduced) EnterTransition.None
+            else slideInHorizontally(PranavMotion.videoOpenSpec()) { -it / 10 } + fadeIn(PranavMotion.playPauseMorphSpec())
         },
         popExitTransition = {
-            slideOutHorizontally(PranavMotion.spatialDefault()) { it / 5 } + fadeOut(PranavMotion.effectFast())
+            if (motion.isReduced) ExitTransition.None
+            else slideOutHorizontally(PranavMotion.videoOpenSpec()) { it / 6 } + fadeOut(PranavMotion.playPauseMorphSpec())
         },
     ) {
         composable(Routes.HOME) {
-            var section by rememberSaveable { mutableStateOf(AppSection.VIDEO) }
-            var videoTab by rememberSaveable { mutableStateOf(VideoHomeTab.CINEMA) }
-            var musicTab by rememberSaveable { mutableStateOf(MusicSubTab.FOLDERS) }
+            var destination by rememberSaveable { mutableStateOf(MainDestination.VIDEOS) }
+            var videoSubTab by rememberSaveable { mutableStateOf(VideoSubTab.FOLDERS) }
+            var musicTab by rememberSaveable { mutableStateOf(MusicSubTab.SONGS) }
             var searchOpen by rememberSaveable { mutableStateOf(false) }
+
             val folderListState = rememberLazyListState()
             val videoListState = rememberLazyListState()
             val videoGridState = rememberLazyGridState()
             val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
-
             val activeGesture = libraryState.preferences.vaultSecretGesture
             var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-            // Complete System Navigation Back Guard: clears selection -> closes search -> navigates tabs -> double-back to exit
             BackHandler(enabled = true) {
                 when {
-                    libraryState.isSelectionMode && section == AppSection.VIDEO -> libraryViewModel.clearSelection()
-                    searchOpen -> {
-                        searchOpen = false
-                        libraryViewModel.setSearchQuery("")
-                    }
-                    section == AppSection.MUSIC && musicTab != MusicSubTab.FOLDERS -> musicTab = MusicSubTab.FOLDERS
-                    section == AppSection.MUSIC -> section = AppSection.VIDEO
-                    videoTab != VideoHomeTab.CINEMA -> videoTab = VideoHomeTab.CINEMA
+                    libraryState.isSelectionMode && destination == MainDestination.VIDEOS -> libraryViewModel.clearSelection()
+                    searchOpen -> { searchOpen = false; libraryViewModel.setSearchQuery("") }
+                    destination == MainDestination.MUSIC && musicTab != MusicSubTab.SONGS -> musicTab = MusicSubTab.SONGS
+                    destination != MainDestination.VIDEOS -> destination = MainDestination.VIDEOS
+                    videoSubTab != VideoSubTab.FOLDERS -> videoSubTab = VideoSubTab.FOLDERS
                     else -> {
                         val now = System.currentTimeMillis()
-                        if (now - lastBackPressMs <= 2_000L) {
-                            (context as? Activity)?.finish()
-                        } else {
+                        if (now - lastBackPressMs <= 2_000L) (context as? Activity)?.finish()
+                        else {
                             lastBackPressMs = now
                             scope.launch { snackbar.showSnackbar("Press Back again to exit") }
                         }
@@ -425,236 +519,241 @@ fun PranavAppRoot(
                 }
             }
 
-            val fabExpanded by remember(videoTab) {
+            val fabExpanded by remember(destination, videoSubTab, libraryState.preferences.videoLayoutMode) {
                 derivedStateOf {
-                    when (videoTab) {
-                        VideoHomeTab.FOLDERS -> folderListState.firstVisibleItemIndex == 0 && folderListState.firstVisibleItemScrollOffset < 80
-                        VideoHomeTab.CINEMA -> if (libraryState.preferences.videoLayoutMode == VideoLayoutMode.GRID) {
-                            videoGridState.firstVisibleItemIndex == 0 && videoGridState.firstVisibleItemScrollOffset < 80
-                        } else {
-                            videoListState.firstVisibleItemIndex == 0 && videoListState.firstVisibleItemScrollOffset < 80
-                        }
-                        else -> true
+                    when {
+                        destination != MainDestination.VIDEOS -> false
+                        videoSubTab == VideoSubTab.FOLDERS -> folderListState.firstVisibleItemIndex == 0 && folderListState.firstVisibleItemScrollOffset < 80
+                        libraryState.preferences.videoLayoutMode == VideoLayoutMode.GRID -> videoGridState.firstVisibleItemIndex == 0 && videoGridState.firstVisibleItemScrollOffset < 80
+                        else -> videoListState.firstVisibleItemIndex == 0 && videoListState.firstVisibleItemScrollOffset < 80
                     }
                 }
             }
 
-            Scaffold(
-                modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-                containerColor = MaterialTheme.colorScheme.background,
-                snackbarHost = { SnackbarHost(snackbar) },
-                topBar = {
-                    if (libraryState.isSelectionMode && section == AppSection.VIDEO) {
-                        TopAppBar(
-                            title = { Text("${libraryState.selectedMediaKeys.size} selected") },
-                            navigationIcon = { IconButton(onClick = libraryViewModel::clearSelection) { Icon(Icons.Rounded.Close, "Clear") } },
-                            actions = {
-                                IconButton(onClick = { libraryViewModel.selectAll(libraryState.filteredVideos) }) { Icon(Icons.Rounded.SelectAll, "Select all") }
-                                IconButton(onClick = { libraryViewModel.shareVideos(libraryViewModel.selectedVideos()) }) { Icon(Icons.Rounded.Share, "Share") }
-                                IconButton(onClick = { playlistAddTargets = libraryViewModel.selectedVideos() }) { Icon(Icons.Rounded.PlaylistAdd, "Playlist") }
-                                IconButton(onClick = { libraryViewModel.markSelectedWatched(true) }) { Icon(Icons.Rounded.CheckCircle, "Watched") }
-                                IconButton(onClick = { libraryViewModel.hideVideosToVault(libraryViewModel.selectedVideos()) }) { Icon(Icons.Rounded.Lock, "Hide to Vault") }
-                                IconButton(onClick = { deleteTargets = libraryViewModel.selectedVideos() }) { Icon(Icons.Rounded.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                        )
-                    } else {
-                        TopAppBar(
-                            scrollBehavior = scrollBehavior,
-                            title = {
-                                VaultHeaderUnlockTitle(
-                                    activeGesture = activeGesture,
-                                    onUnlockVault = { navController.navigate(Routes.VAULT) },
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val useNavigationRail = maxWidth >= 600.dp
+
+                Row(Modifier.fillMaxSize()) {
+                    if (useNavigationRail) {
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                            MainDestination.entries.forEach { dest ->
+                                val lbl = stringResource(dest.labelRes)
+                                NavigationRailItem(
+                                    selected = destination == dest,
+                                    onClick = { destination = dest },
+                                    icon = { Icon(dest.icon, lbl) },
+                                    label = { Text(lbl, maxLines = 1) },
                                 )
-                            },
-                            actions = {
-                                if (section == AppSection.VIDEO) {
-                                    IconButton(onClick = { navController.navigate(Routes.WATCH_LOG) }) {
-                                        Icon(Icons.Rounded.History, contentDescription = "What I Watched")
-                                    }
-                                    if (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.CINEMA) {
-                                        IconButton(onClick = {
-                                            if (videoTab == VideoHomeTab.FOLDERS) videoTab = VideoHomeTab.CINEMA
-                                            searchOpen = !searchOpen
-                                            if (!searchOpen) libraryViewModel.setSearchQuery("")
-                                        }) { Icon(Icons.Rounded.Search, "Search") }
-                                        IconButton(onClick = { if (videoTab == VideoHomeTab.FOLDERS) showFolderSort = true else showVideoSort = true }) {
-                                            Icon(Icons.AutoMirrored.Rounded.Sort, "Sort")
-                                        }
-                                        IconButton(onClick = {
-                                            if (videoTab == VideoHomeTab.FOLDERS) libraryViewModel.toggleFolderViewMode()
-                                            else libraryViewModel.cycleVideoLayoutMode()
-                                        }) {
-                                            val icon = if (videoTab == VideoHomeTab.FOLDERS) {
-                                                if (libraryState.preferences.folderViewMode == FolderViewMode.FLAT) Icons.Rounded.AccountTree else Icons.Rounded.Folder
-                                            } else when (libraryState.preferences.videoLayoutMode) {
-                                                VideoLayoutMode.DETAILED_LIST -> Icons.Rounded.GridView
-                                                VideoLayoutMode.GRID -> Icons.Rounded.ViewAgenda
-                                                VideoLayoutMode.COMPACT_LIST -> Icons.Rounded.ViewList
-                                            }
-                                            Icon(icon, "View mode")
-                                        }
-                                    }
-                                }
-                                IconButton(onClick = { navController.navigate(Routes.SETTINGS) }) { Icon(Icons.Rounded.Settings, "Settings") }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background,
-                                scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            ),
-                        )
-                    }
-                },
-                bottomBar = {
-                    Column {
-                        // Docked translucent Mini-Player across both Video and Music sections
-                        DockedMiniPlayer(
-                            state = musicState,
-                            onExpand = { navController.navigate(Routes.NOW_PLAYING) },
-                            onTogglePlayPause = musicViewModel::togglePlayPause,
-                            onSkipNext = musicViewModel::skipNext,
-                            onSkipPrev = musicViewModel::skipPrevious,
-                        )
-                        if (section == AppSection.VIDEO) {
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                                VideoHomeTab.entries.forEach { tab ->
-                                    NavigationBarItem(
-                                        selected = videoTab == tab,
-                                        onClick = { videoTab = tab },
-                                        icon = { Icon(tab.icon, tab.label) },
-                                        label = { Text(tab.label) },
-                                    )
-                                }
                             }
                         }
                     }
-                },
-                floatingActionButton = {
-                    if (section == AppSection.VIDEO && (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.CINEMA) && libraryState.hasPermission && !libraryState.isSelectionMode) {
-                        ResumeLastVideoFab(
-                            video = libraryState.lastPlayedVideo,
-                            cleanTitleMode = libraryState.preferences.cleanTitleMode,
-                            expanded = fabExpanded,
-                            onClick = { openVideo(it) },
-                        )
-                    }
-                },
-            ) { innerPadding ->
-                Column(Modifier.fillMaxSize().padding(innerPadding)) {
-                    // Expressive Sliding Liquid-Spring Deck Switcher: Video | Music
-                    LiquidSegmentedPill(
-                        items = AppSection.entries,
-                        selectedItem = section,
-                        labelOf = { it.label },
-                        iconOf = { if (it == AppSection.VIDEO) Icons.Rounded.VideoLibrary else Icons.Rounded.MusicNote },
-                        onSelect = { section = it },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
 
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        AnimatedContent(
-                            targetState = section,
-                            transitionSpec = {
-                                val dir = if (targetState == AppSection.MUSIC) 1 else -1
-                                (slideInHorizontally(PranavMotion.spatialDefault()) { it / 4 * dir } + fadeIn(PranavMotion.effectDefault())) togetherWith
-                                    (slideOutHorizontally(PranavMotion.spatialDefault()) { -it / 4 * dir } + fadeOut(PranavMotion.effectFast()))
-                            },
-                            label = "section_switch",
-                        ) { activeSection ->
-                            if (activeSection == AppSection.VIDEO) {
-                                if (!libraryState.hasPermission && (videoTab == VideoHomeTab.FOLDERS || videoTab == VideoHomeTab.CINEMA)) {
-                                    PermissionGateView(
-                                        title = "Access Your Media Library",
-                                        subtitle = "Pranav Player indexes local videos & music offline with zero ads or telemetry.",
-                                        onRequestPermission = { permsLauncher.launch(requiredPerms) },
-                                        onOpenAllFilesAccess = { openAllFilesPermission(context) },
-                                        showAllFilesOption = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
-                                    )
-                                } else {
-                                    when (videoTab) {
-                                        VideoHomeTab.FOLDERS -> FoldersTab(
-                                            uiState = libraryState,
-                                            listState = folderListState,
-                                            onRefresh = libraryViewModel::refresh,
-                                            onResumeVideo = { openVideo(it) },
-                                            onDismissContinueWatching = libraryViewModel::dismissContinueWatching,
-                                            onOpenFolder = { navController.navigate(Routes.folderDetail(it.path, it.name)) },
-                                            onHideFolder = libraryViewModel::hideFolder,
-                                            onHideFolderToVault = libraryViewModel::hideFolderToVault,
-                                            onPickFolderThumbnail = { folder ->
-                                                customThumbTarget = "folder:${folder.path}" to "FOLDER"
-                                                customThumbPicker.launch("image/*")
-                                            },
-                                            onResetFolderThumbnail = { folder ->
-                                                libraryViewModel.resetCustomThumbnail("folder:${folder.path}")
-                                            },
-                                            onPlayVideo = { openVideo(it, fromCinema = false) },
-                                            onVideoMenu = { activeActionVideo = it },
-                                            onToggleSelect = { libraryViewModel.toggleSelection(it.mediaKey) },
-                                            onSecretPinchVaultTrigger = { navController.navigate(Routes.VAULT) },
-                                        )
-                                        VideoHomeTab.CINEMA -> CinemaTab(
-                                            uiState = libraryState,
-                                            searchActive = searchOpen,
-                                            listState = videoListState,
-                                            onRefresh = libraryViewModel::refresh,
-                                            onSearchChange = libraryViewModel::setSearchQuery,
-                                            onSearchCommit = libraryViewModel::commitSearchQuery,
-                                            onOpenSeries = { navController.navigate(Routes.seriesDetail(it.showName)) },
-                                            onOpenFolder = { navController.navigate(Routes.folderDetail(it.path, it.name)) },
-                                            onResumeVideo = { openVideo(it) },
-                                            onDismissContinueWatching = libraryViewModel::dismissContinueWatching,
-                                            onPlayVideo = { openVideo(it, fromCinema = true) },
-                                            onVideoMenu = { activeActionVideo = it },
-                                            onToggleSelect = { libraryViewModel.toggleSelection(it.mediaKey) },
-                                        )
-                                        
-                                        VideoHomeTab.WATCH_LOG -> WatchLogScreen(
-                                            entries = libraryState.watchLog,
-                                            onBack = { videoTab = VideoHomeTab.FOLDERS },
-                                            onReplay = { e -> navController.navigate(Routes.player(e.uri, e.displayTitle, e.cleanTitle, e.mediaKey)) },
-                                            onRemove = libraryViewModel::removeWatchLogEntry,
-                                        )
-                                        VideoHomeTab.PLAYLISTS -> VideoPlaylistsTab(
+                    Scaffold(
+                        modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(scrollBehavior.nestedScrollConnection),
+                        containerColor = MaterialTheme.colorScheme.background,
+                        snackbarHost = { SnackbarHost(snackbar) },
+                        topBar = {
+                            if (libraryState.isSelectionMode && destination == MainDestination.VIDEOS) {
+                                TopAppBar(
+                                    title = { Text("${libraryState.selectedMediaKeys.size} selected") },
+                                    navigationIcon = { IconButton(onClick = libraryViewModel::clearSelection) { Icon(Icons.Rounded.Close, "Clear selection") } },
+                                    actions = {
+                                        IconButton(onClick = { libraryViewModel.selectAll(libraryState.filteredVideos) }) { Icon(Icons.Rounded.SelectAll, "Select all") }
+                                        IconButton(onClick = { libraryViewModel.shareVideos(libraryViewModel.selectedVideos()) }) { Icon(Icons.Rounded.Share, "Share") }
+                                        IconButton(onClick = { playlistAddTargets = libraryViewModel.selectedVideos() }) { Icon(Icons.Rounded.PlaylistAdd, "Add to playlist") }
+                                        IconButton(onClick = { libraryViewModel.markSelectedWatched(true) }) { Icon(Icons.Rounded.CheckCircle, "Mark watched") }
+                                        IconButton(onClick = { libraryViewModel.hideVideosToVault(libraryViewModel.selectedVideos()) }) { Icon(Icons.Rounded.Lock, "Hide to Vault") }
+                                        IconButton(onClick = { deleteTargets = libraryViewModel.selectedVideos() }) { Icon(Icons.Rounded.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
+                                    },
+                                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                                )
+                            } else {
+                                TopAppBar(
+                                    scrollBehavior = scrollBehavior,
+                                    title = {
+                                        if (destination == MainDestination.VIDEOS) {
+                                            VaultHeaderUnlockTitle(
+                                                activeGesture = activeGesture,
+                                                onUnlockVault = { navController.navigate(Routes.VAULT) },
+                                            )
+                                        } else {
+                                            Text(stringResource(destination.labelRes))
+                                        }
+                                    },
+                                    actions = {
+                                        if (destination == MainDestination.VIDEOS) {
+                                            IconButton(onClick = {
+                                                searchOpen = !searchOpen
+                                                if (searchOpen && videoSubTab == VideoSubTab.FOLDERS) videoSubTab = VideoSubTab.ALL_VIDEOS
+                                                if (!searchOpen) libraryViewModel.setSearchQuery("")
+                                            }) { Icon(Icons.Rounded.Search, "Search videos") }
+                                            IconButton(onClick = {
+                                                if (videoSubTab == VideoSubTab.FOLDERS) showFolderSort = true else showVideoSort = true
+                                            }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
+                                            IconButton(onClick = {
+                                                if (videoSubTab == VideoSubTab.FOLDERS) libraryViewModel.toggleFolderViewMode()
+                                                else libraryViewModel.cycleVideoLayoutMode()
+                                            }) {
+                                                val icon = if (videoSubTab == VideoSubTab.FOLDERS) {
+                                                    if (libraryState.preferences.folderViewMode == FolderViewMode.FLAT) Icons.Rounded.AccountTree else Icons.Rounded.Folder
+                                                } else when (libraryState.preferences.videoLayoutMode) {
+                                                    VideoLayoutMode.DETAILED_LIST -> Icons.Rounded.GridView
+                                                    VideoLayoutMode.GRID -> Icons.Rounded.ViewAgenda
+                                                    VideoLayoutMode.COMPACT_LIST -> Icons.Rounded.ViewList
+                                                }
+                                                Icon(icon, "Switch grid or list view")
+                                            }
+                                        }
+                                    },
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = MaterialTheme.colorScheme.background,
+                                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    ),
+                                )
+                            }
+                        },
+                        bottomBar = {
+                            Column {
+                                DockedMiniPlayer(
+                                    state = musicState,
+                                    onExpand = { navController.navigate(Routes.NOW_PLAYING) },
+                                    onTogglePlayPause = musicViewModel::togglePlayPause,
+                                    onSkipNext = musicViewModel::skipNext,
+                                    onSkipPrev = musicViewModel::skipPrevious,
+                                )
+                                if (!useNavigationRail) {
+                                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                        MainDestination.entries.forEach { dest ->
+                                            val lbl = stringResource(dest.labelRes)
+                                            NavigationBarItem(
+                                                selected = destination == dest,
+                                                onClick = { destination = dest },
+                                                icon = { Icon(dest.icon, lbl) },
+                                                label = { Text(lbl, maxLines = 1) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        floatingActionButton = {
+                            if (destination == MainDestination.VIDEOS && libraryState.hasPermission && !libraryState.isSelectionMode) {
+                                ResumeLastVideoFab(
+                                    video = libraryState.lastPlayedVideo,
+                                    cleanTitleMode = libraryState.preferences.cleanTitleMode,
+                                    expanded = fabExpanded,
+                                    onClick = { openVideo(it) },
+                                )
+                            }
+                        },
+                    ) { innerPadding ->
+                        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                            AnimatedContent(
+                                targetState = destination,
+                                transitionSpec = { fadeIn(PranavMotion.effectDefault()) togetherWith fadeOut(PranavMotion.effectFast()) },
+                                label = "main_dest_switch",
+                            ) { activeDest ->
+                                when (activeDest) {
+                                    MainDestination.VIDEOS -> {
+                                        if (!libraryState.hasPermission) {
+                                            PermissionGateView(
+                                                title = stringResource(R.string.permission_videos_title),
+                                                subtitle = "Grant video permission so Pranav Player can index your local folders offline.",
+                                                onRequestPermission = { permsLauncher.launch(requiredPerms) },
+                                            )
+                                        } else {
+                                            VideoHomeScreen(
+                                                uiState = libraryState,
+                                                activeSubTab = videoSubTab,
+                                                onSelectSubTab = { videoSubTab = it },
+                                                searchActive = searchOpen,
+                                                folderListState = folderListState,
+                                                videoListState = videoListState,
+                                                videoGridState = videoGridState,
+                                                onRefresh = libraryViewModel::refresh,
+                                                onSearchChange = libraryViewModel::setSearchQuery,
+                                                onSearchCommit = libraryViewModel::commitSearchQuery,
+                                                onRemoveRecentSearch = libraryViewModel::removeRecentSearch,
+                                                onSelectFilter = libraryViewModel::updateFilter,
+                                                onResumeVideo = { openVideo(it) },
+                                                onDismissContinueWatching = libraryViewModel::dismissContinueWatching,
+                                                onOpenFolder = { navController.navigate(Routes.folderDetail(it.path, it.name)) },
+                                                onHideFolder = libraryViewModel::hideFolder,
+                                                onHideFolderToVault = libraryViewModel::hideFolderToVault,
+                                                onPickFolderThumbnail = { folder ->
+                                                    customThumbTarget = "folder:${folder.path}" to "FOLDER"
+                                                    customThumbPicker.launch("image/*")
+                                                },
+                                                onResetFolderThumbnail = { folder -> libraryViewModel.resetCustomThumbnail("folder:${folder.path}") },
+                                                onPlayVideo = { openVideo(it) },
+                                                onVideoMenu = { activeActionVideo = it; libraryViewModel.loadMediaInfo(it) },
+                                                onToggleSelect = { libraryViewModel.toggleSelection(it.mediaKey) },
+                                                onSecretPinchVaultTrigger = { navController.navigate(Routes.VAULT) },
+                                                onOpenStorageCleaner = { navController.navigate(Routes.STORAGE_CLEANER) },
+                                                onOpenSeries = { grp -> navController.navigate(Routes.seriesDetail(grp.showName)) },
+                                                onRequestAllVideosPermission = { permsLauncher.launch(requiredPerms) },
+                                            )
+                                        }
+                                    }
+                                    MainDestination.MUSIC -> {
+                                        if (!musicState.hasPermission) {
+                                            PermissionGateView(
+                                                title = stringResource(R.string.permission_music_title),
+                                                subtitle = "Grant audio permission to play local MP3, FLAC, albums, lyrics, and 10-band EQ offline.",
+                                                onRequestPermission = { permsLauncher.launch(requiredPerms) },
+                                            )
+                                        } else {
+                                            MusicLibraryView(
+                                                state = musicState,
+                                                activeTab = musicTab,
+                                                onSelectTab = { musicTab = it },
+                                                onRefresh = musicViewModel::refresh,
+                                                onPlayTracks = { list, idx, shuf -> musicViewModel.playTracks(list, idx, shuf) },
+                                                onAddPlayNext = musicViewModel::addPlayNext,
+                                                onToggleFavorite = musicViewModel::toggleFavorite,
+                                                onHideFolder = musicViewModel::hideMusicFolder,
+                                                onHideTrackToVault = { track ->
+                                                    musicViewModel.hideTrackToVault(track) { sender ->
+                                                        pendingAudioVaultDelete = true
+                                                        intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                                    }
+                                                },
+                                                onEditTrackTags = { track -> editingTagTrack = track },
+                                            )
+                                        }
+                                    }
+                                    MainDestination.PLAYLISTS -> {
+                                        VideoPlaylistsTab(
                                             state = playlistsState,
-                                            onOpenFavorites = { navController.navigate(Routes.FAVORITES) },
-                                            onOpenWatchLog = { navController.navigate(Routes.WATCH_LOG) },
-                                            onOpenHistory = { navController.navigate(Routes.HISTORY) },
-                                            onOpenVault = { navController.navigate(Routes.VAULT) },
-                                            onOpenStudio = { navController.navigate(Routes.STUDIO) },
+                                            allVideos = libraryState.allVideos,
+                                            allTracks = musicState.tracks,
+                                            onOpenSmartPlaylist = { kind -> navController.navigate(Routes.smartPlaylist(kind)) },
                                             onOpenPlaylist = { navController.navigate(Routes.playlistDetail(it.id, it.name)) },
                                             onCreatePlaylist = playlistsViewModel::createPlaylist,
                                             onRenamePlaylist = playlistsViewModel::renamePlaylist,
                                             onDeletePlaylist = playlistsViewModel::deletePlaylist,
                                         )
                                     }
-                                }
-                            } else {
-                                if (!musicState.hasPermission) {
-                                    PermissionGateView(
-                                        title = "Access Your Music Library",
-                                        subtitle = "Grant audio permission to play lossless FLAC, synced lyrics, folders, and Rust EQ.",
-                                        onRequestPermission = { permsLauncher.launch(requiredPerms) },
-                                        onOpenAllFilesAccess = { openAllFilesPermission(context) },
-                                        showAllFilesOption = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
-                                    )
-                                } else {
-                                    MusicLibraryView(
-                                        state = musicState,
-                                        activeTab = musicTab,
-                                        onSelectTab = { musicTab = it },
-                                        onPlayTracks = { list, idx, shuf ->
-                                            musicViewModel.playTracks(list, idx, shuf)
-                                        },
-                                        onAddPlayNext = musicViewModel::addPlayNext,
-                                        onToggleFavorite = musicViewModel::toggleFavorite,
-                                        onHideFolder = musicViewModel::hideMusicFolder,
-                                        onHideTrackToVault = { track ->
-                                            musicViewModel.hideTrackToVault(track) { sender ->
-                                                intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                                            }
-                                        },
-                                    )
+                                    MainDestination.MORE -> {
+                                        MoreScreen(
+                                            historyCount = playlistsState.watchLogCount,
+                                            favoritesCount = playlistsState.favorites.size,
+                                            vaultCount = playlistsState.vaultCount,
+                                            vaultStealthMode = playlistsState.stealthMode,
+                                            showExperimental = libraryState.preferences.experimentalFeaturesEnabled,
+                                            onOpenHistory = { navController.navigate(Routes.WATCH_LOG) },
+                                            onOpenFavorites = { navController.navigate(Routes.FAVORITES) },
+                                            onOpenVault = { navController.navigate(Routes.VAULT) },
+                                            onOpenStorageCleaner = { navController.navigate(Routes.STORAGE_CLEANER) },
+                                            onOpenStorageBrowser = { navController.navigate(Routes.STORAGE_BROWSER) },
+                                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                                            onOpenGestureGuide = { navController.navigate(Routes.GESTURE_GUIDE) },
+                                            onOpenHyperOsGuard = { navController.navigate(Routes.HYPEROS_GUARD) },
+                                            onOpenDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) },
+                                            onOpenLicences = { navController.navigate(Routes.LICENCES) },
+                                            onOpenStudio = { navController.navigate(Routes.STUDIO) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -676,7 +775,7 @@ fun PranavAppRoot(
                 onBack = { navController.popBackStack() },
                 onCycleLayout = libraryViewModel::cycleVideoLayoutMode,
                 onPlayVideo = { openVideo(it) },
-                onVideoMenu = { activeActionVideo = it },
+                onVideoMenu = { activeActionVideo = it; libraryViewModel.loadMediaInfo(it) },
                 onToggleSelect = { libraryViewModel.toggleSelection(it.mediaKey) },
                 onUpdateSort = { spec, ov -> libraryViewModel.updateVideoSort(spec, path, ov) },
                 onSelectFilter = libraryViewModel::updateFilter,
@@ -694,7 +793,7 @@ fun PranavAppRoot(
                 cleanTitleMode = libraryState.preferences.cleanTitleMode,
                 onBack = { navController.popBackStack() },
                 onPlayEpisode = { openVideo(it, fromCinema = true) },
-                onVideoMenu = { activeActionVideo = it },
+                onVideoMenu = { activeActionVideo = it; libraryViewModel.loadMediaInfo(it) },
             )
         }
 
@@ -716,7 +815,7 @@ fun PranavAppRoot(
                 playlistName = b.arguments?.getString("name").orEmpty(),
                 viewModel = playlistsViewModel,
                 onBack = { navController.popBackStack() },
-                onPlayUri = { u, t, k -> navController.navigate(Routes.player(u, t, t, k)) },
+                onPlayUri = { u, t, k -> navController.navigate(Routes.player(u, t, t, k, isPlaylist = true)) },
             )
         }
 
@@ -741,21 +840,9 @@ fun PranavAppRoot(
 
         composable(
             route = Routes.NOW_PLAYING,
-            enterTransition = {
-                slideInVertically(spring(dampingRatio = 0.84f, stiffness = 380f)) { it / 2 } +
-                    scaleIn(spring(dampingRatio = 0.86f, stiffness = 380f), initialScale = 0.94f) +
-                    fadeIn()
-            },
-            exitTransition = {
-                slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 420f)) { it / 2 } +
-                    scaleOut(targetScale = 0.94f) +
-                    fadeOut()
-            },
-            popExitTransition = {
-                slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 420f)) { it / 2 } +
-                    scaleOut(targetScale = 0.94f) +
-                    fadeOut()
-            },
+            enterTransition = { slideInVertically(spring(dampingRatio = 0.84f, stiffness = 380f)) { it / 2 } + scaleIn(spring(dampingRatio = 0.86f, stiffness = 380f), initialScale = 0.94f) + fadeIn() },
+            exitTransition = { slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 420f)) { it / 2 } + scaleOut(targetScale = 0.94f) + fadeOut() },
+            popExitTransition = { slideOutVertically(spring(dampingRatio = 0.9f, stiffness = 420f)) { it / 2 } + scaleOut(targetScale = 0.94f) + fadeOut() },
         ) {
             NowPlayingScreen(state = musicState, viewModel = musicViewModel, onCollapse = { navController.popBackStack() })
         }
@@ -774,31 +861,77 @@ fun PranavAppRoot(
                 onOpenGestureGuide = { navController.navigate(Routes.GESTURE_GUIDE) },
                 onOpenStudio = { navController.navigate(Routes.STUDIO) },
                 onOpenDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) },
+                onOpenLicences = { navController.navigate(Routes.LICENCES) },
             )
         }
 
-        composable(Routes.HYPEROS_GUARD) {
-            HyperOsGuardScreen(onBack = { navController.popBackStack() })
+        composable(
+            route = Routes.SMART_PLAYLIST,
+            arguments = listOf(navArgument("kind") { type = NavType.StringType }),
+        ) { b ->
+            val kindName = b.arguments?.getString("kind").orEmpty()
+            val kind = runCatching { SmartPlaylistKind.valueOf(kindName) }.getOrDefault(SmartPlaylistKind.RECENTLY_ADDED)
+            SmartPlaylistDetailScreen(
+                kind = kind,
+                allVideos = libraryState.allVideos,
+                allTracks = musicState.tracks,
+                cleanTitleMode = libraryState.preferences.cleanTitleMode,
+                onBack = { navController.popBackStack() },
+                onPlayVideo = { openVideo(it) },
+                onPlayTracks = { list, idx ->
+                    musicViewModel.playTracks(list, idx, false)
+                    navController.navigate(Routes.NOW_PLAYING)
+                },
+            )
         }
 
-        composable(Routes.DIAGNOSTICS) {
-            DiagnosticsScreen(onBack = { navController.popBackStack() })
+        composable(Routes.STORAGE_CLEANER) {
+            StorageCleanerScreen(
+                allVideos = libraryState.allVideos,
+                duplicateGroups = cleanerDuplicateGroups,
+                isScanningDuplicates = isScanningDuplicates,
+                cleanTitleMode = libraryState.preferences.cleanTitleMode,
+                onScanDuplicates = libraryViewModel::scanDuplicatesForCleaner,
+                onDeleteVideos = libraryViewModel::deleteVideos,
+                onBack = { navController.popBackStack() },
+            )
         }
 
-        composable(Routes.STUDIO) {
-            OfflineStudioScreen(onBack = { navController.popBackStack() })
+        composable(Routes.STORAGE_BROWSER) {
+            ExternalStorageBrowserScreen(
+                onBack = { navController.popBackStack() },
+                onPlayVideoUri = { uriStr, name -> navController.navigate(Routes.player(uriStr, name.substringBeforeLast('.'), name, uriStr)) },
+                onPlayAudioUri = { uriStr, name ->
+                    musicViewModel.playVideoAsAudio(uriStr, name.substringBeforeLast('.'), 0L)
+                    navController.navigate(Routes.NOW_PLAYING)
+                },
+            )
         }
 
-        composable(Routes.GESTURE_GUIDE) {
-            GestureGuideScreen(prefs = libraryState.preferences, onBack = { navController.popBackStack() })
-        }
+        composable(Routes.HYPEROS_GUARD) { HyperOsGuardScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.DIAGNOSTICS) { DiagnosticsScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.LICENCES) { LicencesScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.STUDIO) { OfflineStudioScreen(onBack = { navController.popBackStack() }) }
+        composable(Routes.GESTURE_GUIDE) { GestureGuideScreen(prefs = libraryState.preferences, onBack = { navController.popBackStack() }) }
 
         composable(
             route = Routes.PLAYER,
-            enterTransition = { scaleIn(PranavMotion.spatialDefault(), initialScale = 0.92f) + fadeIn(PranavMotion.effectDefault()) },
-            exitTransition = { scaleOut(PranavMotion.effectFast(), targetScale = 0.94f) + fadeOut(PranavMotion.effectFast()) },
-            popEnterTransition = { scaleIn(PranavMotion.spatialDefault(), initialScale = 0.94f) + fadeIn(PranavMotion.effectDefault()) },
-            popExitTransition = { scaleOut(PranavMotion.effectFast(), targetScale = 0.92f) + fadeOut(PranavMotion.effectFast()) },
+            enterTransition = {
+                if (motion.isReduced) EnterTransition.None
+                else scaleIn(PranavMotion.videoOpenSpec(), initialScale = 0.82f) + fadeIn(PranavMotion.playPauseMorphSpec())
+            },
+            exitTransition = {
+                if (motion.isReduced) ExitTransition.None
+                else scaleOut(PranavMotion.videoOpenSpec(), targetScale = 0.92f) + fadeOut(PranavMotion.playPauseMorphSpec())
+            },
+            popEnterTransition = {
+                if (motion.isReduced) EnterTransition.None
+                else scaleIn(PranavMotion.videoOpenSpec(), initialScale = 0.92f) + fadeIn(PranavMotion.playPauseMorphSpec())
+            },
+            popExitTransition = {
+                if (motion.isReduced) ExitTransition.None
+                else scaleOut(PranavMotion.videoOpenSpec(), targetScale = 0.82f) + fadeOut(PranavMotion.playPauseMorphSpec())
+            },
             arguments = listOf(
                 navArgument("uri") { type = NavType.StringType; defaultValue = "" },
                 navArgument("title") { type = NavType.StringType; defaultValue = "Video" },
@@ -808,6 +941,9 @@ fun PranavAppRoot(
                 navArgument("zero") { type = NavType.BoolType; defaultValue = false },
                 navArgument("vault") { type = NavType.BoolType; defaultValue = false },
                 navArgument("cinema") { type = NavType.BoolType; defaultValue = false },
+                navArgument("playlist") { type = NavType.BoolType; defaultValue = false },
+                navArgument("mime") { type = NavType.StringType; defaultValue = "" },
+                navArgument("size") { type = NavType.LongType; defaultValue = 0L },
             ),
         ) { b ->
             val uri = b.arguments?.getString("uri").orEmpty()
@@ -818,16 +954,14 @@ fun PranavAppRoot(
             val zero = b.arguments?.getBoolean("zero") ?: false
             val isVault = b.arguments?.getBoolean("vault") ?: false
             val fromCinema = b.arguments?.getBoolean("cinema") ?: false
-            val currentVideoObj = remember(libraryState.allVideos, key) {
-                libraryState.allVideos.firstOrNull { it.mediaKey == key }
-            }
-            val folderSiblings = remember(libraryState.allVideos, key, isVault) {
-                if (isVault) emptyList() else libraryState.orderedSiblingsFor(key)
-            }
+            val isPlaylistCtx = b.arguments?.getBoolean("playlist") ?: false
+            val navMime = b.arguments?.getString("mime").orEmpty()
+            val navSize = b.arguments?.getLong("size") ?: 0L
+            val currentVideoObj = remember(libraryState.allVideos, key) { libraryState.allVideos.firstOrNull { it.mediaKey == key } }
+            val folderSiblings = remember(libraryState.allVideos, key, isVault) { if (isVault) emptyList() else libraryState.orderedSiblingsFor(key) }
             val siblingIdx = remember(folderSiblings, key) { folderSiblings.indexOfFirst { it.mediaKey == key } }
-            val nextVideo = remember(folderSiblings, siblingIdx) {
-                if (siblingIdx in 0 until folderSiblings.lastIndex) folderSiblings[siblingIdx + 1] else null
-            }
+            val nextVideo = remember(folderSiblings, siblingIdx) { if (siblingIdx in 0 until folderSiblings.lastIndex) folderSiblings[siblingIdx + 1] else null }
+            val firstVideoInFolder = remember(folderSiblings) { folderSiblings.firstOrNull() }
 
             VideoPlayerScreen(
                 mediaUri = uri,
@@ -835,13 +969,21 @@ fun PranavAppRoot(
                 rawFileName = raw,
                 mediaKey = key,
                 absolutePath = absPath,
+                folderPath = currentVideoObj?.folderPath.orEmpty(),
+                volumeName = currentVideoObj?.volumeName.orEmpty(),
                 showName = currentVideoObj?.showName,
                 nextEpisodeLabel = nextVideo?.episodePill ?: nextVideo?.cleanTitle,
                 fallbackDurationMs = currentVideoObj?.durationMs ?: 0L,
-                fallbackFileSizeBytes = currentVideoObj?.sizeBytes ?: 0L,
+                fallbackFileSizeBytes = currentVideoObj?.sizeBytes ?: navSize,
                 initialWidth = currentVideoObj?.width ?: 0,
                 initialHeight = currentVideoObj?.height ?: 0,
+                videoCodecBadge = currentVideoObj?.videoCodecBadge,
+                audioCodecBadge = currentVideoObj?.audioCodecBadge,
+                bitDepth = currentVideoObj?.bitDepth,
+                mimeType = currentVideoObj?.mimeType ?: navMime,
+                hdrBadge = currentVideoObj?.hdrBadge,
                 isSeriesEpisode = currentVideoObj?.isSeriesEpisode == true,
+                isPlaylistContext = isPlaylistCtx,
                 hasMovieYearTag = currentVideoObj?.year != null,
                 openedFromCinemaTab = fromCinema,
                 startFromZero = zero,
@@ -849,29 +991,33 @@ fun PranavAppRoot(
                 siblings = folderSiblings.map { PopupSiblingItem(it.uri.toString(), it.effectiveTitle(libraryState.preferences.cleanTitleMode), it.displayName, it.mediaKey, it.absolutePath, it.showName, it.durationMs, it.sizeBytes) },
                 siblingIndex = siblingIdx,
                 hasNextVideo = nextVideo != null,
-                onPlayNextVideo = nextVideo?.let { nxt ->
-                    {
-                        navController.popBackStack()
-                        openVideo(nxt, fromZero = false)
-                    }
-                },
+                onPlayNextVideo = nextVideo?.let { nxt -> { navController.popBackStack(); openVideo(nxt, fromZero = false) } },
+                onPlayFirstInFolder = firstVideoInFolder?.let { first -> { navController.popBackStack(); openVideo(first, fromZero = true) } },
                 onPlayAsBackgroundAudio = { u, t, pos ->
                     musicViewModel.playVideoAsAudio(u, t, pos, isVaultItem = isVault)
                     navController.popBackStack()
                     navController.navigate(Routes.NOW_PLAYING)
+                },
+                onDeleteCurrentMovie = if (isVault) null else {
+                    { libraryViewModel.deleteVideoByKey(uri, key) }
+                },
+                onMoveCurrentMovieToMovies = if (isVault) null else {
+                    { libraryViewModel.moveVideoToMoviesByKey(uri, key) }
                 },
                 onBack = { navController.popBackStack() },
             )
         }
     }
 
-    // Shared Action Sheets & Dialogs
     activeActionVideo?.let { v ->
         VideoActionsBottomSheet(
             video = v,
             cleanTitleMode = libraryState.preferences.cleanTitleMode,
-            onPlay = { activeActionVideo = null; openVideo(v) },
-            onPlayFromStart = { activeActionVideo = null; openVideo(v, fromZero = true) },
+            detailsInfo = mediaInfoState.info,
+            isLoadingDetails = mediaInfoState.isLoading,
+            onPlay = { activeActionVideo = null; libraryViewModel.clearMediaInfo(); openVideo(v) },
+            onPlayFromStart = { activeActionVideo = null; libraryViewModel.clearMediaInfo(); openVideo(v, fromZero = true) },
+            onSelectMultiple = { activeActionVideo = null; libraryViewModel.clearMediaInfo(); libraryViewModel.toggleSelection(v.mediaKey) },
             onPlayAsAudio = {
                 activeActionVideo = null
                 musicViewModel.playVideoAsAudio(v.uri.toString(), v.effectiveTitle(libraryState.preferences.cleanTitleMode), v.positionMs)
@@ -880,21 +1026,37 @@ fun PranavAppRoot(
             onToggleFavorite = { activeActionVideo = null; libraryViewModel.toggleFavorite(v) },
             onAddToPlaylist = { activeActionVideo = null; playlistAddTargets = listOf(v) },
             onToggleWatched = { activeActionVideo = null; libraryViewModel.toggleWatched(v) },
+            onEditTitle = { activeActionVideo = null; editTitleTarget = v },
+            onAttachSubtitle = {
+                activeActionVideo = null
+                attachSubtitleTarget = v
+                attachSubtitlePicker.launch(arrayOf("*/*"))
+            },
+            onClearAttachedSubtitle = { activeActionVideo = null; libraryViewModel.clearAttachedSubtitle(v) },
+            onMoveToMovies = { activeActionVideo = null; libraryViewModel.moveVideoToMovies(v) },
             onRename = { activeActionVideo = null; renameTarget = v },
             onDelete = { activeActionVideo = null; deleteTargets = listOf(v) },
             onShare = { activeActionVideo = null; libraryViewModel.shareVideos(listOf(v)) },
             onHideToVault = { activeActionVideo = null; libraryViewModel.hideVideosToVault(listOf(v)) },
-            onPickCustomThumbnail = {
-                activeActionVideo = null
-                customThumbTarget = v.mediaKey to "VIDEO"
-                customThumbPicker.launch("image/*")
+            onPickCustomThumbnail = { activeActionVideo = null; customThumbTarget = v.mediaKey to "VIDEO"; customThumbPicker.launch("image/*") },
+            onResetCustomThumbnail = { activeActionVideo = null; libraryViewModel.resetCustomThumbnail(v.mediaKey) },
+            onMediaInfo = { activeActionVideo = null; showMediaInfo = true; if (mediaInfoState.info == null) libraryViewModel.loadMediaInfo(v) },
+            onDismiss = { activeActionVideo = null; libraryViewModel.clearMediaInfo() },
+        )
+    }
+
+    editingTagTrack?.let { track ->
+        AudioTagEditorSheet(
+            track = track,
+            onSave = { title, artist, album, year, trackNum, genre, coverUri ->
+                musicViewModel.saveAudioTagOverride(track, title, artist, album, year, trackNum, genre, coverUri)
+                editingTagTrack = null
             },
-            onResetCustomThumbnail = {
-                activeActionVideo = null
-                libraryViewModel.resetCustomThumbnail(v.mediaKey)
+            onResetTags = {
+                musicViewModel.resetAudioTagOverride(track.mediaKey)
+                editingTagTrack = null
             },
-            onMediaInfo = { activeActionVideo = null; showMediaInfo = true; libraryViewModel.loadMediaInfo(v) },
-            onDismiss = { activeActionVideo = null },
+            onDismiss = { editingTagTrack = null },
         )
     }
 
@@ -903,6 +1065,15 @@ fun PranavAppRoot(
             showMediaInfo = false
             libraryViewModel.clearMediaInfo()
         }
+    }
+    editTitleTarget?.let { t ->
+        EditTitleDialog(
+            initialTitle = t.effectiveTitle(libraryState.preferences.cleanTitleMode),
+            hasCustomTitle = !t.customTitle.isNullOrBlank(),
+            onConfirm = { newTitle -> libraryViewModel.updateCustomTitle(t, newTitle); editTitleTarget = null },
+            onReset = { libraryViewModel.updateCustomTitle(t, null); editTitleTarget = null },
+            onDismiss = { editTitleTarget = null },
+        )
     }
     renameTarget?.let { t -> RenameDialog(t.displayName, { libraryViewModel.renameVideo(t, it); renameTarget = null }, { renameTarget = null }) }
     if (deleteTargets.isNotEmpty()) {
@@ -916,6 +1087,33 @@ fun PranavAppRoot(
     if (showVideoSort) SortAndFilterBottomSheet(libraryState.preferences.videoSort, libraryState.preferences.activeFilter, onSelectSort = { s, _ -> libraryViewModel.updateVideoSort(s) }, onSelectFilter = libraryViewModel::updateFilter, onDismiss = { showVideoSort = false })
     if (showFolderSort) FolderSortBottomSheet(libraryState.preferences.folderSortField, libraryState.preferences.folderSortDirection, libraryViewModel::updateFolderSort) { showFolderSort = false }
 
+    if (vaultTransferProgress.isTransferring) {
+        val pct = (vaultTransferProgress.progressFraction * 100f).toInt().coerceIn(0, 100)
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.vault_moving_title)) },
+            text = {
+                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${vaultTransferProgress.currentFileName} (${vaultTransferProgress.completedItems + 1}/${vaultTransferProgress.totalItems.coerceAtLeast(1)}) · $pct%",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    LinearProgressIndicator(progress = { vaultTransferProgress.progressFraction }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = stringResource(R.string.vault_uninstall_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = libraryViewModel::cancelVaultTransfer) {
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
+    }
+
     if (!libraryState.preferences.onboardingCompleted || showOnboardingManually) {
         OnboardingQuickStartSheet(
             hasMediaPermission = libraryState.hasPermission && musicState.hasPermission,
@@ -926,14 +1124,6 @@ fun PranavAppRoot(
                 libraryViewModel.setOnboardingCompleted(true)
             },
         )
-    }
-}
-
-private fun openAllFilesPermission(context: Context) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        runCatching {
-            context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
-        }
     }
 }
 

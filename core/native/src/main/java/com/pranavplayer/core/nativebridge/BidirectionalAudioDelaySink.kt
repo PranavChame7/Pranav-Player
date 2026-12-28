@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Pure helper (JVM unit-testable) for Media3 audio-clock shifting:
- * - Positive `delayUs` advances reported audio clock so video plays earlier / audio is heard later (matching VLC).
+ * - Positive `delayUs` advances reported audio clock so video plays earlier / audio is heard later.
  * - Negative `delayUs` retards reported audio clock so audio is heard earlier.
  */
 object AudioDelayMath {
@@ -25,7 +25,7 @@ object AudioDelayMath {
 /**
  * True bidirectional (-5000ms to +5000ms) audio delay wrapper around Media3's AudioSink.
  * Only shifts the reported MediaClock position (without touching input PTS in handleBuffer,
- * which previously cancelled the offset out). Positive delay = audio heard later, matching VLC.
+ * which previously cancelled the offset out). Positive delay = audio heard later.
  */
 @UnstableApi
 class BidirectionalAudioDelaySink(

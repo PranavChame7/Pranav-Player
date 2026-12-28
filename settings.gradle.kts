@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 rootProject.name = "PranavPlayer"
 include(":app")
 include(":core:native")
+include(":benchmark")

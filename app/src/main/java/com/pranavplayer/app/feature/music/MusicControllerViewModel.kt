@@ -5,8 +5,10 @@ import android.content.Context
 import android.graphics.ImageDecoder
 import android.os.Bundle
 import androidx.media3.inspector.MetadataRetriever
+import androidx.media3.extractor.metadata.id3.BinaryFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import com.pranavplayer.app.core.database.VaultItemEntity
 import androidx.media3.session.SessionCommand
 import kotlinx.coroutines.Job
 import android.net.Uri
@@ -28,6 +30,9 @@ import androidx.media3.session.SessionToken
 import androidx.palette.graphics.Palette
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.core.content.ContextCompat
+import com.pranavplayer.app.core.database.AudioPlayStatDao
+import com.pranavplayer.app.core.database.AudioTagOverrideDao
+import com.pranavplayer.app.core.database.AudioTagOverrideEntity
 import com.pranavplayer.app.core.database.HiddenFolderDao
 import com.pranavplayer.app.core.database.HiddenFolderEntity
 import com.pranavplayer.app.core.database.MusicFavoriteDao
@@ -47,7 +52,9 @@ import com.pranavplayer.app.core.media.PranavPlaybackService
 import com.pranavplayer.app.core.media.ScopedStorageActionResult
 import com.pranavplayer.app.core.media.ActiveMediaEngine
 import com.pranavplayer.app.core.media.RuntimeEngineCoordinator
+import com.pranavplayer.app.core.media.SafFolderScanner
 import com.pranavplayer.app.core.media.StealthVaultManager
+import com.pranavplayer.app.core.media.ThumbnailManager
 import com.pranavplayer.core.nativebridge.AutotuneKey
 import com.pranavplayer.core.nativebridge.AutotuneScale
 import com.pranavplayer.core.nativebridge.DownmixMode
@@ -77,6 +84,50 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
+
+/**
+ * Pure JVM-testable ID3v2 USLT (Unsynchronized Lyrics) BinaryFrame parser (Phase 1, 3.2).
+ * Format: [1 byte encoding] [3 bytes ISO-639-2 language] [null-terminated description] [lyrics text]
+ * Encodings: 0 = ISO-8859-1, 1 = UTF-16 (with BOM), 2 = UTF-16BE, 3 = UTF-8.
+ */
+object Id3UsltParser {
+    fun parseUsltFrame(data: ByteArray): String? {
+        if (data.size < 5) return null
+        val encoding = data[0].toInt() and 0xFF
+        val descStart = 4 // skip encoding byte + 3 language bytes
+        val isUtf16 = encoding == 1 || encoding == 2
+        var textStart = -1
+        if (isUtf16) {
+            var i = descStart
+            while (i + 1 < data.size) {
+                if (data[i].toInt() == 0 && data[i + 1].toInt() == 0) {
+                    textStart = i + 2
+                    break
+                }
+                i += 2
+            }
+        } else {
+            for (i in descStart until data.size) {
+                if (data[i].toInt() == 0) {
+                    textStart = i + 1
+                    break
+                }
+            }
+        }
+        if (textStart !in 0 until data.size) return null
+        val payload = data.copyOfRange(textStart, data.size)
+        val charset = when (encoding) {
+            0 -> Charsets.ISO_8859_1
+            1 -> Charsets.UTF_16
+            2 -> Charsets.UTF_16BE
+            3 -> Charsets.UTF_8
+            else -> return null
+        }
+        return runCatching {
+            String(payload, charset).trim('\u0000', '\uFEFF', ' ', '\r', '\n')
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+}
 
 @Immutable
 data class MusicPlayerUiState(
@@ -115,6 +166,9 @@ class MusicControllerViewModel @Inject constructor(
     private val prefsRepo: UserPreferencesRepository,
     private val stealthVaultManager: StealthVaultManager,
     private val longAudioResumeDao: LongAudioResumeDao,
+    private val audioTagOverrideDao: AudioTagOverrideDao,
+    private val audioPlayStatDao: AudioPlayStatDao,
+    private val thumbnailManager: ThumbnailManager,
     private val engineCoordinator: RuntimeEngineCoordinator,
 ) : ViewModel() {
 
@@ -168,15 +222,36 @@ class MusicControllerViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(15_000L), emptyList())
 
+    private val metaOverridesFlow = combine(
+        audioTagOverrideDao.observeAll(),
+        audioPlayStatDao.observeAll(),
+    ) { tags, stats -> tags.associateBy { it.mediaKey } to stats.associateBy { it.mediaKey } }
+
     private val libraryFlow = combine(
         rawAudioFlow,
         musicFavoriteDao.observeKeys(),
         hiddenFolderDao.observeByType("MUSIC"),
         prefsRepo.preferencesFlow,
-    ) { tracks, favKeys, hidden, prefs ->
+        metaOverridesFlow,
+    ) { tracks, favKeys, hidden, prefs, (tagMap, statMap) ->
         val favSet = favKeys.toSet()
         val hiddenSet = hidden.map { it.folderPath }.toSet()
-        val visible = tracks.filterNot { it.folderPath in hiddenSet }.map { it.copy(isFavorite = it.mediaKey in favSet) }
+        val visible = tracks.filterNot { it.folderPath in hiddenSet }.map { t ->
+            val ov = tagMap[t.mediaKey]
+            val st = statMap[t.mediaKey]
+            t.copy(
+                title = ov?.title?.takeIf { it.isNotBlank() } ?: t.title,
+                artist = ov?.artist?.takeIf { it.isNotBlank() } ?: t.artist,
+                album = ov?.album?.takeIf { it.isNotBlank() } ?: t.album,
+                year = ov?.year ?: t.year,
+                trackNumber = ov?.trackNumber ?: t.trackNumber,
+                genre = ov?.genre ?: t.genre,
+                customThumbnailPath = ov?.customCoverPath ?: t.customThumbnailPath,
+                isFavorite = t.mediaKey in favSet,
+                playCount = st?.playCount ?: 0,
+                lastPlayedAt = st?.lastPlayedAt ?: 0L,
+            )
+        }
         val folders = visible.groupBy { it.folderPath }.mapNotNull { (path, list) ->
             val head = list.firstOrNull() ?: return@mapNotNull null
             MusicFolderItem(head.folderName, path, list.size, list.sumOf { it.sizeBytes }, head.albumArtUri)
@@ -260,7 +335,7 @@ class MusicControllerViewModel @Inject constructor(
                     bassBoostDb = prefs.bassBoostDb,
                     nightMode = prefs.nightMode,
                     downmixMode = prefs.downmixMode,
-                    autotuneStrengthPercent = prefs.autotuneStrengthPercent,
+                    autotuneStrengthPercent = if (prefs.experimentalFeaturesEnabled) prefs.autotuneStrengthPercent else 0,
                     autotuneKey = prefs.autotuneKey,
                     autotuneScale = prefs.autotuneScale,
                     autotuneRetuneSpeedPercent = prefs.autotuneRetuneSpeedPercent,
@@ -270,24 +345,30 @@ class MusicControllerViewModel @Inject constructor(
                 PranavPlaybackService.sharedAudioProcessor.updateSettings(synced)
             }
         }
-        // Lightweight UI display ticker (Sleep timer, crossfade, long-audio saves & autoplay live in PranavPlaybackService)
+        // Phase 2 (#16): Poll position/FFT ONLY while music is actively playing (0% CPU when paused)
         viewModelScope.launch {
-            while (true) {
-                val ctrl = mediaController?.takeIf { it.isConnected }
-                if (ctrl != null) runCatching {
-                    val pos = ctrl.currentPosition.coerceAtLeast(0L)
-                    val dur = ctrl.duration.coerceAtLeast(0L)
-                    positionFlow.value = pos
-                    if (dur > 0L) durationFlow.value = dur
-                    val wantFft = ctrl.isPlaying && visualizerVisibleFlow.value && uiState.value.preferences.fftVisualizerMode != FftVisualizerMode.OFF
-                    audioEnergyFlow.value = if (ctrl.isPlaying) {
-                        PranavPlaybackService.sharedAudioProcessor.latestAudioEnergy()
-                    } else 0f
-                    if (wantFft) {
-                        fftBinsFlow.value = PranavPlaybackService.sharedAudioProcessor.latestFftBins().toList()
-                    }
+            isPlayingFlow.collect { playing ->
+                if (!playing) {
+                    audioEnergyFlow.value = 0f
+                    return@collect
                 }
-                delay(250L)
+                while (isPlayingFlow.value) {
+                    val ctrl = mediaController?.takeIf { it.isConnected }
+                    if (ctrl != null) runCatching {
+                        val pos = ctrl.currentPosition.coerceAtLeast(0L)
+                        val dur = ctrl.duration.coerceAtLeast(0L)
+                        positionFlow.value = pos
+                        if (dur > 0L) durationFlow.value = dur
+                        val wantFft = ctrl.isPlaying && visualizerVisibleFlow.value && uiState.value.preferences.fftVisualizerMode != FftVisualizerMode.OFF
+                        audioEnergyFlow.value = if (ctrl.isPlaying) {
+                            PranavPlaybackService.sharedAudioProcessor.latestAudioEnergy()
+                        } else 0f
+                        if (wantFft) {
+                            fftBinsFlow.value = PranavPlaybackService.sharedAudioProcessor.latestFftBins().toList()
+                        }
+                    }
+                    delay(250L)
+                }
             }
         }
     }
@@ -719,25 +800,140 @@ class MusicControllerViewModel @Inject constructor(
         _messages.emit("Hidden music folder \"${folder.name}\"")
     }
 
+    fun saveAudioTagOverride(
+        track: MusicTrack,
+        title: String,
+        artist: String,
+        album: String,
+        year: Int?,
+        trackNumber: Int?,
+        genre: String?,
+        newCoverUri: Uri?,
+    ) = viewModelScope.launch(Dispatchers.IO) {
+        val coverPath = if (newCoverUri != null) {
+            thumbnailManager.saveCustomThumbnailFromGallery("audio_cover_${track.mediaKey}", "ALBUM", newCoverUri).getOrNull()
+        } else {
+            audioTagOverrideDao.getByKey(track.mediaKey)?.customCoverPath ?: track.customThumbnailPath
+        }
+        // Best-effort MediaStore metadata update (falls back silently to Room override on Scoped Storage restrictions)
+        runCatching {
+            val cv = android.content.ContentValues().apply {
+                put(MediaStore.Audio.Media.TITLE, title)
+                put(MediaStore.Audio.Media.ARTIST, artist)
+                put(MediaStore.Audio.Media.ALBUM, album)
+                if (year != null) put(MediaStore.Audio.Media.YEAR, year)
+                if (trackNumber != null) put(MediaStore.Audio.Media.TRACK, trackNumber)
+            }
+            context.contentResolver.update(track.uri, cv, null, null)
+        }
+        audioTagOverrideDao.upsert(
+            AudioTagOverrideEntity(
+                mediaKey = track.mediaKey,
+                title = title,
+                artist = artist,
+                album = album,
+                year = year,
+                trackNumber = trackNumber,
+                genre = genre,
+                customCoverPath = coverPath,
+                updatedAt = System.currentTimeMillis(),
+            )
+        )
+        _messages.emit("Saved tags for \"$title\"")
+    }
+
+    fun resetAudioTagOverride(mediaKey: String) = viewModelScope.launch(Dispatchers.IO) {
+        audioTagOverrideDao.deleteByKey(mediaKey)
+        thumbnailManager.resetCustomThumbnail("audio_cover_$mediaKey")
+        _messages.emit("Tag overrides cleared")
+    }
+
+    private var pendingAudioVaultMove: Pair<MusicTrack, VaultItemEntity>? = null
+    private val audioVaultLock = Any()
+
+    private suspend fun purgeAudioReferences(mediaKey: String) {
+        musicFavoriteDao.remove(mediaKey)
+        longAudioResumeDao.deleteByKey(mediaKey)
+    }
+
     fun hideTrackToVault(track: MusicTrack, onNeedsDeleteIntent: (android.content.IntentSender) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
-        if (stealthVaultManager.hideAudio(track).isSuccess) {
-            when (val del = mediaStoreRepository.requestDelete(listOf(track.uri))) {
-                is ScopedStorageActionResult.NeedsUserPermission -> {
-                    _messages.emit("Track moved to Stealth Vault. Confirm removing public copy.")
-                    withContext(Dispatchers.Main) { onNeedsDeleteIntent(del.intentSender) }
+        val entity = stealthVaultManager.hideAudio(track).getOrNull()
+        if (entity == null) {
+            _messages.emit("Could not move \"${track.title}\" to Stealth Vault")
+            return@launch
+        }
+        when (val del = mediaStoreRepository.requestDelete(listOf(track.uri))) {
+            is ScopedStorageActionResult.NeedsUserPermission -> {
+                val previous = synchronized(audioVaultLock) {
+                    val prev = pendingAudioVaultMove
+                    pendingAudioVaultMove = track to entity
+                    prev
                 }
-                is ScopedStorageActionResult.Success -> {
-                    refresh()
-                    _messages.emit("Moved \"${track.title}\" to Stealth Vault")
+                if (previous != null) {
+                    stealthVaultManager.deletePermanently(previous.second)
                 }
-                is ScopedStorageActionResult.Error -> _messages.emit("Vault copy created (${del.message})")
+                _messages.emit("Confirm removing public copy to finish moving to Vault.")
+                withContext(Dispatchers.Main) { onNeedsDeleteIntent(del.intentSender) }
+            }
+            is ScopedStorageActionResult.Success -> {
+                purgeAudioReferences(track.mediaKey)
+                refresh()
+                _messages.emit("Moved \"${track.title}\" to Stealth Vault")
+            }
+            is ScopedStorageActionResult.Error -> {
+                stealthVaultManager.deletePermanently(entity)
+                _messages.emit("Move to Vault cancelled (${del.message})")
             }
         }
     }
 
+    fun onPendingAudioVaultDeleteResult(approved: Boolean) = viewModelScope.launch(Dispatchers.IO) {
+        val staged = synchronized(audioVaultLock) {
+            val cur = pendingAudioVaultMove
+            pendingAudioVaultMove = null
+            cur
+        } ?: return@launch
+        val (track, entity) = staged
+        if (approved) {
+            purgeAudioReferences(track.mediaKey)
+            refresh()
+            _messages.emit("Moved \"${track.title}\" to Stealth Vault")
+        } else {
+            stealthVaultManager.deletePermanently(entity)
+            _messages.emit("Move to Vault cancelled — original track kept")
+        }
+    }
+
+    fun grantLyricsFolder(treeUri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(treeUri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        prefsRepo.addLyricsFolderUri(treeUri.toString())
+        _messages.emit("Lyrics folder granted: ${SafFolderScanner.friendlyFolderLabel(context, treeUri.toString())}")
+        currentTrackFlow.value?.let { loadLyricsAndAmbientColors(it) }
+    }
+
     fun importLyricsFile(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@launch
-        lyricsFlow.value = RustMediaUtils.parseLyrics(bytes)
+        val result = runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { inp ->
+                val raw = inp.readBytes()
+                require(raw.isNotEmpty()) { "Lyrics file is empty." }
+                require(raw.size <= 2 * 1024 * 1024) { "Lyrics file is too large (max 2 MB)." }
+                raw
+            } ?: error("Could not open selected lyrics file.")
+            val parsed = RustMediaUtils.parseLyrics(bytes)
+            require(parsed.lines.isNotEmpty()) { "No readable lyrics found in file." }
+            parsed
+        }
+        result.fold(
+            onSuccess = { parsed ->
+                lyricsFlow.value = parsed
+                _messages.emit("Loaded ${parsed.lines.size} lyric line(s)")
+            },
+            onFailure = { err ->
+                _messages.emit("Could not import lyrics: ${err.message ?: "invalid file"}")
+            },
+        )
     }
 
     private fun autoplaySimilarTrack() {
@@ -759,6 +955,19 @@ class MusicControllerViewModel @Inject constructor(
                 val lrc = File(f.parentFile, "${f.nameWithoutExtension}.lrc")
                 if (lrc.exists() && lrc.canRead()) {
                     runCatching { parsed = RustMediaUtils.parseLyrics(lrc.readBytes()) }
+                }
+            }
+            if (parsed.lines.isEmpty()) {
+                val grantedLyricsFolders = uiState.value.preferences.lyricsFolderUris
+                if (grantedLyricsFolders.isNotEmpty()) {
+                    val safUri = SafFolderScanner.findLyricsInGrantedFolders(context, grantedLyricsFolders, track.displayName, track.title)
+                    if (safUri != null) {
+                        runCatching {
+                            context.contentResolver.openInputStream(safUri)?.use { inp ->
+                                parsed = RustMediaUtils.parseLyrics(inp.readBytes())
+                            }
+                        }
+                    }
                 }
             }
             if (parsed.lines.isEmpty() && track.uri != Uri.EMPTY) {
@@ -802,18 +1011,16 @@ class MusicControllerViewModel @Inject constructor(
                                 if (entry.value.isNotBlank()) return entry.value
                             }
                         }
+                        is BinaryFrame -> {
+                            if (entry.id.equals("USLT", ignoreCase = true)) {
+                                val parsed = Id3UsltParser.parseUsltFrame(entry.data)
+                                if (!parsed.isNullOrBlank()) return parsed
+                            }
+                        }
                         is TextInformationFrame -> {
                             if (entry.id.equals("USLT", true) || entry.id.equals("SYLT", true)) {
                                 val text = entry.values.firstOrNull()?.takeIf { it.isNotBlank() }
                                 if (text != null) return text
-                            }
-                        }
-                        else -> {
-                            // Handle ID3 CommentFrame / BinaryFrame / USLT via reflection-free toString fallback if ID3 USLT class differs
-                            val cls = entry.javaClass.simpleName
-                            if (cls.contains("Lyrics", true) || cls == "CommentFrame") {
-                                val textField = runCatching { entry.javaClass.getField("text").get(entry) as? String }.getOrNull()
-                                if (!textField.isNullOrBlank() && textField.length > 20) return textField
                             }
                         }
                     }

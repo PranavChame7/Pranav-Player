@@ -19,8 +19,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CustomThumbnailEntity::class,
         LongAudioResumeEntity::class,
         AudioTagOverrideEntity::class,
+        AudioPlayStatEntity::class,
     ],
-    version = 6,
+    version = 9,
     exportSchema = false,
 )
 abstract class PranavDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class PranavDatabase : RoomDatabase() {
     abstract fun customThumbnailDao(): CustomThumbnailDao
     abstract fun longAudioResumeDao(): LongAudioResumeDao
     abstract fun audioTagOverrideDao(): AudioTagOverrideDao
+    abstract fun audioPlayStatDao(): AudioPlayStatDao
 
     companion object {
         private fun safeAddColumn(db: SupportSQLiteDatabase, table: String, col: String, def: String) {
@@ -184,5 +186,77 @@ abstract class PranavDatabase : RoomDatabase() {
                 MIGRATION_4_5.migrate(db); MIGRATION_5_6.migrate(db)
             }
         }
+
+        /** v8.0 -> v9.0 Phase 1 (3.3): persists real MediaStore volumeName so unmounted SD history is never pruned. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                safeAddColumn(db, "video_playback_state", "volumeName", "TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_1_7 = object : Migration(1, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_1_6.migrate(db); MIGRATION_6_7.migrate(db)
+            }
+        }
+        val MIGRATION_2_7 = object : Migration(2, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db)
+            }
+        }
+        val MIGRATION_3_7 = object : Migration(3, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_3_6.migrate(db); MIGRATION_6_7.migrate(db)
+            }
+        }
+        val MIGRATION_4_7 = object : Migration(4, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_4_6.migrate(db); MIGRATION_6_7.migrate(db)
+            }
+        }
+        val MIGRATION_5_7 = object : Migration(5, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_5_6.migrate(db); MIGRATION_6_7.migrate(db)
+            }
+        }
+
+        /** Phase 5 (Smart Playlists): adds video playCount & audio_play_stats table without data loss. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                safeAddColumn(db, "video_playback_state", "playCount", "INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `audio_play_stats` (
+                        `mediaKey` TEXT NOT NULL,
+                        `playCount` INTEGER NOT NULL DEFAULT 0,
+                        `lastPlayedAt` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`mediaKey`)
+                    )
+                    """
+                )
+            }
+        }
+
+        val MIGRATION_1_8 = object : Migration(1, 8) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_1_7.migrate(db); MIGRATION_7_8.migrate(db) } }
+        val MIGRATION_2_8 = object : Migration(2, 8) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_7.migrate(db); MIGRATION_7_8.migrate(db) } }
+        val MIGRATION_3_8 = object : Migration(3, 8) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_3_7.migrate(db); MIGRATION_7_8.migrate(db) } }
+        val MIGRATION_4_8 = object : Migration(4, 8) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_4_7.migrate(db); MIGRATION_7_8.migrate(db) } }
+        val MIGRATION_5_8 = object : Migration(5, 8) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_5_7.migrate(db); MIGRATION_7_8.migrate(db) } }
+        val MIGRATION_6_8 = object : Migration(6, 8) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) } }
+
+        /** v9.1 Phase 3: adds editable customTitle column to video_playback_state without data loss. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                safeAddColumn(db, "video_playback_state", "customTitle", "TEXT")
+            }
+        }
+
+        val MIGRATION_1_9 = object : Migration(1, 9) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_1_8.migrate(db); MIGRATION_8_9.migrate(db) } }
+        val MIGRATION_2_9 = object : Migration(2, 9) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_8.migrate(db); MIGRATION_8_9.migrate(db) } }
+        val MIGRATION_3_9 = object : Migration(3, 9) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_3_8.migrate(db); MIGRATION_8_9.migrate(db) } }
+        val MIGRATION_4_9 = object : Migration(4, 9) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_4_8.migrate(db); MIGRATION_8_9.migrate(db) } }
+        val MIGRATION_5_9 = object : Migration(5, 9) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_5_8.migrate(db); MIGRATION_8_9.migrate(db) } }
+        val MIGRATION_6_9 = object : Migration(6, 9) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_6_8.migrate(db); MIGRATION_8_9.migrate(db) } }
+        val MIGRATION_7_9 = object : Migration(7, 9) { override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_7_8.migrate(db); MIGRATION_8_9.migrate(db) } }
     }
 }

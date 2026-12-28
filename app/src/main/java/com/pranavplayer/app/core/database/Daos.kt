@@ -88,8 +88,30 @@ interface PlaybackStateDao {
     @Query("UPDATE video_playback_state SET externalSubtitleUri = NULL WHERE mediaKey = :mediaKey")
     suspend fun clearExternalSubtitleUri(mediaKey: String)
 
+    @Query("UPDATE video_playback_state SET externalSubtitleUri = :externalSubUri WHERE mediaKey = :mediaKey")
+    suspend fun updateExternalSubtitleUri(mediaKey: String, externalSubUri: String?): Int
+
+    @Query("UPDATE video_playback_state SET customTitle = :customTitle WHERE mediaKey = :mediaKey")
+    suspend fun updateCustomTitle(mediaKey: String, customTitle: String?): Int
+
+    @Query("UPDATE video_playback_state SET folderPath = :folderPath WHERE mediaKey = :mediaKey")
+    suspend fun updateFolderPath(mediaKey: String, folderPath: String): Int
+
     @Query("SELECT mediaKey FROM video_playback_state WHERE uri LIKE 'content://media/%'")
     suspend fun getAllMediaStoreKeys(): List<String>
+
+    @Query(
+        """
+        UPDATE video_playback_state
+        SET volumeName = :volumeName,
+            folderPath = CASE WHEN :folderPath != '' AND (folderPath = 'Local' OR folderPath = '') THEN :folderPath ELSE folderPath END
+        WHERE mediaKey = :mediaKey
+        """
+    )
+    suspend fun updateVolumeAndFolder(mediaKey: String, volumeName: String, folderPath: String)
+
+    @Query("UPDATE video_playback_state SET playCount = playCount + 1 WHERE mediaKey = :mediaKey")
+    suspend fun incrementPlayCount(mediaKey: String): Int
 
     @Query("DELETE FROM video_playback_state WHERE mediaKey IN (:keys)")
     suspend fun deleteByKeys(keys: List<String>)
@@ -99,6 +121,9 @@ interface PlaybackStateDao {
 interface WatchLogDao {
     @Query("SELECT * FROM watch_log ORDER BY watchedAt DESC")
     fun observeAll(): Flow<List<WatchLogEntity>>
+
+    @Query("SELECT * FROM watch_log WHERE mediaKey = :mediaKey LIMIT 1")
+    suspend fun getByKey(mediaKey: String): WatchLogEntity?
 
     @Query("SELECT * FROM watch_log ORDER BY watchedAt DESC")
     suspend fun getAllOnce(): List<WatchLogEntity>
@@ -132,6 +157,9 @@ interface BookmarkDao {
 
     @Query("DELETE FROM video_bookmarks WHERE mediaKey = :mediaKey")
     suspend fun deleteByMediaKey(mediaKey: String)
+
+    @Query("UPDATE video_bookmarks SET mediaKey = :newMediaKey WHERE mediaKey = :oldMediaKey")
+    suspend fun rekeyMediaKey(oldMediaKey: String, newMediaKey: String)
 }
 
 @Dao
@@ -196,6 +224,9 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_items WHERE mediaKey = :mediaKey")
     suspend fun deleteByMediaKey(mediaKey: String)
 
+    @Query("UPDATE playlist_items SET mediaKey = :newMediaKey, uri = :newUri WHERE mediaKey = :oldMediaKey")
+    suspend fun rekeyMediaKey(oldMediaKey: String, newMediaKey: String, newUri: String)
+
     @Query("UPDATE playlist_items SET sortOrder = :sortOrder WHERE id = :itemId")
     suspend fun updateSortOrder(itemId: Long, sortOrder: Int)
 
@@ -210,6 +241,9 @@ interface PlaylistDao {
 interface VaultDao {
     @Query("SELECT * FROM vault_items ORDER BY lockedAt DESC")
     fun observeAll(): Flow<List<VaultItemEntity>>
+
+    @Query("SELECT * FROM vault_items ORDER BY lockedAt DESC")
+    suspend fun getAllOnce(): List<VaultItemEntity>
 
     @Query("SELECT * FROM vault_items WHERE mediaType = :mediaType ORDER BY lockedAt DESC")
     fun observeByType(mediaType: String): Flow<List<VaultItemEntity>>
@@ -300,4 +334,31 @@ interface AudioTagOverrideDao {
 
     @Query("DELETE FROM audio_tag_overrides WHERE mediaKey = :mediaKey")
     suspend fun deleteByKey(mediaKey: String)
+}
+
+@Dao
+interface AudioPlayStatDao {
+    @Query("SELECT * FROM audio_play_stats")
+    fun observeAll(): Flow<List<AudioPlayStatEntity>>
+
+    @Query("SELECT * FROM audio_play_stats")
+    suspend fun getAllOnce(): List<AudioPlayStatEntity>
+
+    @Query("SELECT * FROM audio_play_stats WHERE mediaKey = :mediaKey LIMIT 1")
+    suspend fun getByKey(mediaKey: String): AudioPlayStatEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AudioPlayStatEntity)
+
+    @Transaction
+    suspend fun recordPlay(mediaKey: String, playedAt: Long = System.currentTimeMillis()) {
+        val prev = getByKey(mediaKey)
+        upsert(
+            AudioPlayStatEntity(
+                mediaKey = mediaKey,
+                playCount = (prev?.playCount ?: 0) + 1,
+                lastPlayedAt = playedAt,
+            )
+        )
+    }
 }

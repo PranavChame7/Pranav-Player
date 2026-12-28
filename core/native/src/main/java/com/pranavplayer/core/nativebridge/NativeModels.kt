@@ -35,6 +35,7 @@ enum class AutotuneScale(val code: Int, val label: String) {
 enum class EqPreset(val label: String, val bandsDb: List<Float>) {
     FLAT("Flat", listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)),
     CINEMA("Cinema", listOf(4f, 3.5f, 1.5f, 0f, -1f, 0.5f, 2f, 2.5f, 3f, 2f)),
+    CLEAR_VOICE("Clear Voice", listOf(-4f, -3f, -1.5f, 1.5f, 4f, 5.5f, 5f, 3f, 0.5f, -1.5f)),
     DIALOGUE("Dialogue / Vocal", listOf(-3f, -2.5f, -1f, 1.5f, 3.5f, 4.5f, 4f, 2.5f, 0.5f, -1f)),
     POP("Pop", listOf(-1f, 1.5f, 3f, 3.5f, 2f, 0f, -0.5f, 1.5f, 2.5f, 3f)),
     ROCK("Rock", listOf(4.5f, 3.5f, 2f, 0.5f, -1f, 0.5f, 2.5f, 3.5f, 4f, 3.5f)),
@@ -65,6 +66,20 @@ data class DspSettings(
     fun clampedAutotuneRetuneSpeed(): Float = autotuneRetuneSpeedPercent.coerceIn(0, 100) / 100f
 
     val isAutotuneActive: Boolean get() = autotuneStrengthPercent > 0
+
+    val isClearVoiceActive: Boolean
+        get() = nightMode && eqBandsDb == EqPreset.CLEAR_VOICE.bandsDb && bassBoostDb < 0.5f
+
+    /** Applies an EQ preset; Clear Voice also enables Night Mode DRC and reduces boom bass to soften loud effects. */
+    fun withPreset(preset: EqPreset): DspSettings = when (preset) {
+        EqPreset.CLEAR_VOICE -> copy(
+            eqBandsDb = preset.bandsDb,
+            bassBoostDb = 0f,
+            nightMode = true,
+        )
+        EqPreset.CUSTOM -> this
+        else -> copy(eqBandsDb = preset.bandsDb)
+    }
 
     val isFlatBypass: Boolean
         get() = boostPercent <= 100 &&

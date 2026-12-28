@@ -26,7 +26,12 @@ class NativeModelsTest {
         assertEquals(10, settings.clampedEqArray().size)
         assertFalse(settings.isFlatBypass)
         assertTrue(DspSettings().isFlatBypass)
-        assertEquals(8, EqPreset.entries.size)
+        assertEquals(9, EqPreset.entries.size)
+        val cv = DspSettings(bassBoostDb = 6f, nightMode = false).withPreset(EqPreset.CLEAR_VOICE)
+        assertTrue(cv.nightMode)
+        assertEquals(0f, cv.bassBoostDb, 0.0001f)
+        assertEquals(EqPreset.CLEAR_VOICE.bandsDb, cv.eqBandsDb)
+        assertTrue(cv.isClearVoiceActive)
         assertEquals(12, AutotuneKey.entries.size)
         assertEquals(5, AutotuneScale.entries.size)
         assertFalse(DspSettings(autotuneStrengthPercent = 65).isFlatBypass)
@@ -50,5 +55,14 @@ class NativeModelsTest {
             """{"path":"/Movies/Subs/Dune.en.srt","score":102,"reason":"stem+lang · Subs subfolder"}"""
         )
         assertEquals(102, match.score)
+    }
+
+    @Test
+    fun rustAudioProcessorEffectiveDownmixMatchesChannelCount() {
+        val proc = RustAudioProcessor(DspSettings(downmixMode = DownmixMode.PASSTHROUGH))
+        assertEquals(DownmixMode.MONO, proc.effectiveDownmixFor(DownmixMode.MONO, 6))
+        assertEquals(DownmixMode.STEREO, proc.effectiveDownmixFor(DownmixMode.STEREO, 6))
+        assertEquals(DownmixMode.PASSTHROUGH, proc.effectiveDownmixFor(DownmixMode.STEREO, 2))
+        assertEquals(DownmixMode.PASSTHROUGH, proc.effectiveDownmixFor(DownmixMode.PASSTHROUGH, 6))
     }
 }

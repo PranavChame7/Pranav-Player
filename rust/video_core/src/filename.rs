@@ -20,6 +20,8 @@ pub struct ParsedFilename {
 
 struct FilenamePatterns {
     ext: Option<Regex>,
+    leading_site: Option<Regex>,
+    domains: Option<Regex>,
     bracketed: Option<Regex>,
     season_ep: Option<Regex>,
     anime_ep: Option<Regex>,
@@ -36,17 +38,19 @@ struct FilenamePatterns {
 fn patterns() -> &'static FilenamePatterns {
     static PATS: OnceLock<FilenamePatterns> = OnceLock::new();
     PATS.get_or_init(|| FilenamePatterns {
-        ext: Regex::new(r"(?i)\.(mkv|mp4|avi|mov|wmv|flv|webm|m4v|ts|m2ts|mpg|mpeg|3gp|ogv)$").ok(),
-        bracketed: Regex::new(r"\[[^\]]*\]|\([^)]*(?:1080p|720p|2160p|4K|x265|x264|HEVC|ESub|Dual|Hindi|Eng)[^)]*\)").ok(),
+        ext: Regex::new(r"(?i)\.(mkv|mp4|avi|mov|wmv|flv|webm|m4v|ts|m2ts|mpg|mpeg|3gp|ogv|crdownload|part|tmp)$").ok(),
+        leading_site: Regex::new(r"(?i)^(?:\[[^\]]*\]|\([^\)]*(?:\.|www|hd|movie|film|tamil|bolly|vega|yts|psa|rarbg|tgx)[^\)]*\)|(?:www[\s._-])?[a-z0-9-]{2,}\.(?:com|net|org|in|io|me|tv|cc|to|mx|nl|fit|lol|rip|site|xyz|club|pro|cam|vip|top|fun|pw|lat|life|live|best|info|buzz|world|store|movie|movies)|@[a-z0-9_.-]+|(?:1tamilmv|1tamilblasters|tamilmv|tamilblasters|vegamovies|moviesmod|hdhub4u|filmyzilla|filmywap|katmoviehd|mkvcinemas|downloadhub|bollyflix|olamovies|pahe|pagalworld|mp4moviez|9xmovies|desiremovies|skymovieshd|moviesflix|worldfree4u|extramovies|cinevood|yts|yify|rarbg|psa|tgx|galaxyrg))[\s._\-|–—:]*").ok(),
+        domains: Regex::new(r"(?i)\b(?:www[\s._-])?[a-z0-9-]{2,}\.(?:com|net|org|in|io|me|tv|cc|to|mx|nl|fit|lol|rip|site|xyz|club|pro|cam|vip|top|fun|pw|lat|life|live|best|info|buzz|world|store|movie|movies)\b").ok(),
+        bracketed: Regex::new(r"\[[^\]]*\]|\([^)]*(?:1080p|720p|2160p|4K|x265|x264|HEVC|ESub|Dual|Hindi|Eng|YTS|RARBG|www\.|\.com|\.org|\.in|\.mx|\.nl)[^)]*\)").ok(),
         season_ep: Regex::new(r"(?i)\bS(\d{1,2})[\s._-]*E(\d{1,3})\b|\b(\d{1,2})x(\d{2,3})\b").ok(),
         anime_ep: Regex::new(r"\s-\s(\d{2,3})(?:\s|v\d|$)").ok(),
         year: Regex::new(r"\b(19\d{2}|20\d{2})\b").ok(),
-        resolution: Regex::new(r"(?i)\b(4K|2160p|1440p|1080p|720p|576p|480p)\b").ok(),
+        resolution: Regex::new(r"(?i)\b(4K|2160p|1440p|1080p|720p|576p|480p|360p)\b").ok(),
         hdr: Regex::new(r"(?i)\b(DoVi|Dolby[\s._-]?Vision|DV|HDR10\+|HDR10|HLG|HDR)\b").ok(),
         bit_depth: Regex::new(r"(?i)\b(8|10|12)[\s._-]?bit\b").ok(),
         audio: Regex::new(r"(?i)\b(TrueHD(?:[\s._-]?Atmos)?|DTS[\s._-]?HD[\s._-]?MA|DTS[\s._-]?X|DTS|EAC3|E-AC-3|DDP\d\.\d|DD\+|AC3|DD5\.1|FLAC|ALAC|Opus|AAC|MP3|PCM|Atmos)\b").ok(),
         video: Regex::new(r"(?i)\b(AV1|HEVC|H\.?265|x265|H\.?264|x264|AVC|VP9|VP8|MPEG-?2)\b").ok(),
-        cut_tokens: Regex::new(r"(?i)\b(2160p|1440p|1080p|720p|480p|4K|UHD|BluRay|BDRip|BRRip|WEB-?DL|WEBRip|HDTV|DVDRip|REMUX|x265|x264|H\.?265|H\.?264|HEVC|AV1|HDR10\+?|HDR|DoVi|DV|10bit|8bit|Dual[\s._-]?Audio|ESub|ESubs|MSub|HC|PROPER|REPACK|EXTENDED|UNRATED|TrueHD|DTS|EAC3|DDP|AC3|AAC|FLAC)\b").ok(),
+        cut_tokens: Regex::new(r"(?i)\b(2160p|1440p|1080p|720p|576p|480p|360p|4K|UHD|BluRay|Blu-Ray|BDRip|BRRip|WEB-?DL|WEBRip|WEBDL|HDRip|HDTV|DVDRip|DVDScr|HDTC|HDTS|PreDVD|CAMRip|HDCAM|REMUX|x265|x264|H\.?265|H\.?264|HEVC|AV1|HDR10\+?|HDR|DoVi|DV|10bit|8bit|Dual[\s._-]?Audio|Multi[\s._-]?Audio|ESub|ESubs|MSub|MSubs|HC|HQ|ORG|UNCUT|PROPER|REPACK|EXTENDED|UNRATED|DIRECTORS[\s._-]?CUT|THEATRICAL|NF|AMZN|DSNP|ATVP|HMAX|ZEE5|JIO|TrueHD|DTS|EAC3|DDP|DDP5|AC3|AAC|FLAC|6CH|5\.1|2\.0|YTS|YIFY|RARBG|PSA|GalaxyRG|TGx|Vegamovies|MoviesMod|HDHub4u|TamilMV|TamilBlasters|FilmyZilla|KatMovieHD|MKVCinemas|BollyFlix|Olamovies|Pahe|DownloadHub)\b").ok(),
         spaces: Regex::new(r"[\s._-]+").ok(),
     })
 }
@@ -103,12 +107,30 @@ fn safe_prefix(s: &str, byte_end: usize) -> &str {
     s.get(..end).unwrap_or(s)
 }
 
+fn strip_leading_sites(input: &str, p: &FilenamePatterns) -> String {
+    let mut cur = input.trim().to_string();
+    if let Some(re) = p.leading_site.as_ref() {
+        for _ in 0..4 {
+            let next = re.replace(&cur, "").trim().to_string();
+            if next == cur || next.is_empty() {
+                break;
+            }
+            cur = next;
+        }
+    }
+    if let Some(dom) = p.domains.as_ref() {
+        cur = dom.replace_all(&cur, " ").into_owned();
+    }
+    cur
+}
+
 pub fn parse_filename(filename: &str) -> ParsedFilename {
     let p = patterns();
     let trimmed = filename.trim();
     let raw_stem = p.ext.as_ref().map(|r| r.replace(trimmed, "").into_owned()).unwrap_or_else(|| trimmed.to_string());
-    // Replace underscores with spaces so regex word boundaries (\b) match names like Movie_Name_2020_1080p
-    let stem = raw_stem.replace('_', " ");
+    // Replace underscores with spaces before stripping leading @handles and matching regex word boundaries
+    let spaced_stem = raw_stem.replace('_', " ");
+    let stem = strip_leading_sites(&spaced_stem, p);
 
     let resolution = p.resolution.as_ref().and_then(|r| r.find(&stem)).map(|m| normalize_resolution(m.as_str()));
     let hdr = p.hdr.as_ref().and_then(|r| r.find(&stem)).map(|m| normalize_hdr(m.as_str()));
@@ -148,7 +170,7 @@ pub fn parse_filename(filename: &str) -> ParsedFilename {
     let cleaned = p.spaces.as_ref()
         .map(|r| r.replace_all(&no_brackets, " ").into_owned())
         .unwrap_or(no_brackets)
-        .trim_matches(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == '-')
+        .trim_matches(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == '-' || c == '|' || c == ':')
         .to_string();
 
     let clean_title = if cleaned.is_empty() {
@@ -195,6 +217,22 @@ mod tests {
         let m1917 = parse_filename("1917 (2019) 2160p HDR10.mkv");
         assert_eq!(m1917.clean_title, "1917");
         assert_eq!(m1917.year, Some(2019));
+    }
+
+    #[test]
+    fn strips_website_names_and_release_tags() {
+        let s1 = parse_filename("www.1TamilMV.fit - Dune Part Two (2024) 1080p WEB-DL x265 10bit DDP5.1 ESub.mkv");
+        assert_eq!(s1.clean_title, "Dune Part Two");
+        assert_eq!(s1.display_title, "Dune Part Two (2024)");
+        assert_eq!(s1.year, Some(2024));
+
+        let s2 = parse_filename("[Vegamovies.nl] Oppenheimer.2023.720p.BluRay.Dual.Audio.Hindi.ORG-MoviesMod.mkv");
+        assert_eq!(s2.clean_title, "Oppenheimer");
+        assert_eq!(s2.display_title, "Oppenheimer (2023)");
+
+        let s3 = parse_filename("@HDHub4u_Animal_2023_1080p_NF_WEBRip_x264_AAC.mp4");
+        assert_eq!(s3.clean_title, "Animal");
+        assert_eq!(s3.display_title, "Animal (2023)");
     }
 
     #[test]

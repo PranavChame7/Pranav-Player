@@ -22,7 +22,10 @@ class RustAudioProcessor(
     private val fftScratch = FloatArray(32)
 
     private var dspHandle: RustDspHandle? = null
+    @Volatile
     private var configuredDownmix = DownmixMode.PASSTHROUGH
+    @Volatile
+    private var lastInputChannels = 0
     private var scratchInput: ByteBuffer? = null
     @Volatile
     private var smoothedEnergy: Float = 0f
@@ -45,16 +48,25 @@ class RustAudioProcessor(
     fun currentSettings(): DspSettings = desiredSettings.get()
     fun isFlatBypass(): Boolean = desiredSettings.get().isFlatBypass && !fftRequested.get()
 
+    fun effectiveDownmixFor(mode: DownmixMode, inputChannels: Int): DownmixMode = when (mode) {
+        DownmixMode.MONO -> DownmixMode.MONO
+        DownmixMode.STEREO -> if (inputChannels > 2) DownmixMode.STEREO else DownmixMode.PASSTHROUGH
+        DownmixMode.PASSTHROUGH -> DownmixMode.PASSTHROUGH
+    }
+
+    fun needsReconfigureForCurrentSettings(): Boolean {
+        val ch = lastInputChannels
+        if (ch <= 0) return false
+        return effectiveDownmixFor(desiredSettings.get().downmixMode, ch) != configuredDownmix
+    }
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
         val settings = desiredSettings.get()
-        val effectiveDownmix = when (settings.downmixMode) {
-            DownmixMode.MONO -> DownmixMode.MONO
-            DownmixMode.STEREO -> if (inputAudioFormat.channelCount > 2) DownmixMode.STEREO else DownmixMode.PASSTHROUGH
-            DownmixMode.PASSTHROUGH -> DownmixMode.PASSTHROUGH
-        }
+        lastInputChannels = inputAudioFormat.channelCount
+        val effectiveDownmix = effectiveDownmixFor(settings.downmixMode, inputAudioFormat.channelCount)
         val outputChannels = when (effectiveDownmix) {
             DownmixMode.MONO -> 1
             DownmixMode.STEREO -> 2
@@ -178,6 +190,7 @@ class RustAudioProcessor(
         dspHandle?.close()
         dspHandle = null
         configuredDownmix = DownmixMode.PASSTHROUGH
+        lastInputChannels = 0
         scratchInput = null
     }
 }

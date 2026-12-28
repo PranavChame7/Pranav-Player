@@ -51,7 +51,3 @@
 -dontwarn androidx.room.paging.**
 -dontwarn androidx.work.**
 
-# Preserve native C++ LibVLC 3.7.6 JNI bindings, video layouts & callbacks
--keep class org.videolan.libvlc.** { *; }
--keepclassmembers class org.videolan.libvlc.** { *; }
--dontwarn org.videolan.libvlc.**

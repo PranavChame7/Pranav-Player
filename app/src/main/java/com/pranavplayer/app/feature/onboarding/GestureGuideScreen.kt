@@ -56,13 +56,16 @@ fun GestureGuideScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "video_gestures") {
-                GuideCard("Video Player (MX + VLC)") {
+                GuideCard("Video Player") {
                     GuideRow("Left vertical swipe", "Brightness + Ultra-Dim dark room filter")
                     GuideRow("Right vertical swipe", "Volume 0–100% → 200% Rust Boost")
                     GuideRow("Horizontal swipe", "Precision scrub with 16:9 frame preview")
                     GuideRow("Double-tap left / right", "Skip ±${prefs.doubleTapSeekSeconds}s")
                     GuideRow("Long-press hold", "Temporary ${prefs.longPressSpeed}x fast-forward")
-                    GuideRow("Pinch / pan", "Zoom 50%–400% with magnetic 100% snap")
+                    GuideRow("Pinch / pan", "Zoom 25%–400% with magnetic 100% snap")
+                    GuideRow("Swipe down center", if (prefs.gestureSwipeDownPipEnabled) "Enter Picture-in-Picture" else "Disabled in Settings")
+                    GuideRow("Two-finger tap", if (prefs.gestureTwoFingerTapPlayPauseEnabled) "Play / Pause" else "Disabled in Settings")
+                    GuideRow("Subtitles drag / pinch", "Drag subtitles to move, pinch to resize")
                 }
             }
             item(key = "music_gestures") {

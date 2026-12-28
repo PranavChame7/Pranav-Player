@@ -23,7 +23,33 @@ fun signingProp(envKey: String, propKey: String): String? =
         ?: keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
 
 val resolvedKeystorePath = signingProp("KEYSTORE_FILE", "storeFile")
-val hasReleaseKeystore = !resolvedKeystorePath.isNullOrBlank() && file(resolvedKeystorePath).exists()
+val resolvedStorePassword = signingProp("KEYSTORE_PASSWORD", "storePassword")
+val resolvedKeyAlias = signingProp("KEY_ALIAS", "keyAlias")
+val resolvedKeyPassword = signingProp("KEY_PASSWORD", "keyPassword")
+val hasReleaseKeystore = !resolvedKeystorePath.isNullOrBlank() &&
+    file(resolvedKeystorePath).exists() &&
+    !resolvedStorePassword.isNullOrBlank() &&
+    !resolvedKeyAlias.isNullOrBlank() &&
+    !resolvedKeyPassword.isNullOrBlank()
+
+val allowDebugFallbackForLocalResign = providers.gradleProperty("allowDebugFallbackForLocalResign").map { it.toBoolean() }.orElse(false).get()
+
+gradle.taskGraph.whenReady {
+    val buildingRelease = allTasks.any { task ->
+        task.project == project && (
+            task.name.contains("Release", ignoreCase = true) &&
+                !task.name.contains("UnitTest", ignoreCase = true)
+            )
+    }
+    if (buildingRelease && !hasReleaseKeystore && !allowDebugFallbackForLocalResign) {
+        throw GradleException(
+            "Release build requires a valid release signing keystore. " +
+                "Configure keystore.properties (storeFile, storePassword, keyAlias, keyPassword) " +
+                "or set KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD environment variables. " +
+                "Falling back to the debug key is strictly disabled."
+        )
+    }
+}
 
 android {
     namespace = "com.pranavplayer.app"
@@ -34,8 +60,8 @@ android {
         applicationId = "com.pranavplayer.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 80
-        versionName = "8.0.0"
+        versionCode = 96
+        versionName = "9.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -44,9 +70,9 @@ android {
         create("release") {
             if (hasReleaseKeystore && resolvedKeystorePath != null) {
                 storeFile = file(resolvedKeystorePath)
-                storePassword = signingProp("KEYSTORE_PASSWORD", "storePassword")
-                keyAlias = signingProp("KEY_ALIAS", "keyAlias")
-                keyPassword = signingProp("KEY_PASSWORD", "keyPassword")
+                storePassword = resolvedStorePassword
+                keyAlias = resolvedKeyAlias
+                keyPassword = resolvedKeyPassword
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
@@ -71,6 +97,13 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+        create("benchmark") {
+            initWith(buildTypes.getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isDebuggable = false
+            proguardFiles("proguard-rules.pro")
         }
     }
 
@@ -185,7 +218,6 @@ dependencies {
 
     implementation(libs.nextlib.media3ext)
     implementation(libs.nextlib.mediainfo)
-    implementation(libs.libvlc.all)
 
     implementation(libs.coil3.compose)
     implementation(libs.coil3.video)

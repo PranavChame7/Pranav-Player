@@ -3,11 +3,14 @@ package com.pranavplayer.app.feature.vault
 import android.app.Activity
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,18 +23,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -44,6 +51,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -59,6 +67,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import com.pranavplayer.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -79,13 +90,9 @@ import com.pranavplayer.app.core.datastore.UserPreferencesRepository
 import com.pranavplayer.app.core.media.FormatUtils
 import com.pranavplayer.app.core.media.StealthVaultManager
 import com.pranavplayer.app.core.ui.components.EmptyStateView
-import com.pranavplayer.app.core.ui.components.MediaThumbnail
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.platform.LocalView
 import com.pranavplayer.app.core.ui.components.PranavGlowButton
 import com.pranavplayer.app.core.ui.motion.PranavHaptics
-import com.pranavplayer.app.core.ui.motion.rememberShaderTimeSeconds
-import com.pranavplayer.app.core.ui.shaders.prismaticBorderShader
+import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -120,9 +127,40 @@ class StealthVaultViewModel @Inject constructor(
     ) { items, prefs -> VaultUiState(items, prefs) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), VaultUiState())
 
-    fun setPin(pin: String) = viewModelScope.launch { prefsRepo.setVaultPin(pin); _messages.emit("Vault PIN saved") }
+    suspend fun savePin(pin: String) {
+        prefsRepo.setVaultPin(pin)
+        _messages.emit("Vault PIN saved")
+    }
+
     suspend fun verifyAndUpgradePin(pin: String): Boolean = prefsRepo.verifyAndUpgradeVaultPin(pin, uiState.value.preferences)
     fun uriFor(item: VaultItemEntity): Uri = vaultManager.uriForVaultItem(item)
+
+    fun migrateLegacyFilesIfNeeded() = viewModelScope.launch {
+        val migrated = runCatching { vaultManager.migrateLegacyVaultFiles() }.getOrDefault(0)
+        if (migrated > 0) {
+            _messages.emit("Encrypted $migrated existing Vault file(s) with Keystore protection")
+        }
+    }
+
+    fun exportItem(item: VaultItemEntity, destUri: Uri) = viewModelScope.launch {
+        val res = vaultManager.exportVaultItem(item, destUri)
+        _messages.emit(
+            res.fold(
+                onSuccess = { "Exported \"${item.originalDisplayName}\"" },
+                onFailure = { "Export failed: ${it.message}" },
+            )
+        )
+    }
+
+    fun exportAllToFolder(treeUri: Uri) = viewModelScope.launch {
+        val res = vaultManager.exportAllToFolder(treeUri)
+        _messages.emit(
+            res.fold(
+                onSuccess = { count -> "Exported $count Vault file(s) safely" },
+                onFailure = { "Export all failed: ${it.message}" },
+            )
+        )
+    }
 
     fun unhideItem(item: VaultItemEntity) = viewModelScope.launch {
         val r = vaultManager.unhideAndRestore(item)
@@ -162,9 +200,23 @@ fun StealthVaultScreen(
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
+    var isPinWorking by remember { mutableStateOf(false) }
+    var pendingExportItem by remember { mutableStateOf<VaultItemEntity?>(null) }
     val hostView = LocalView.current
     val scope = rememberCoroutineScope()
-    val ringTime by rememberShaderTimeSeconds(active = !isUnlocked, speed = 1.15f)
+
+    val exportSingleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destUri ->
+        val item = pendingExportItem
+        pendingExportItem = null
+        if (destUri != null && item != null) {
+            viewModel.exportItem(item, destUri)
+        }
+    }
+    val exportAllLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            viewModel.exportAllToFolder(treeUri)
+        }
+    }
 
     // Hardening: FLAG_SECURE blocks screenshots & blanks Recent Apps; auto-lock on background/screen off
     DisposableEffect(activity, lifecycleOwner) {
@@ -183,6 +235,12 @@ fun StealthVaultScreen(
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbar.showSnackbar(it) }
+    }
+
+    LaunchedEffect(isUnlocked) {
+        if (isUnlocked) {
+            viewModel.migrateLegacyFilesIfNeeded()
+        }
     }
 
     val bioReady = remember(context) {
@@ -219,8 +277,17 @@ fun StealthVaultScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("Hidden Vault") },
+                title = { Text(stringResource(R.string.vault_title)) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } },
+                actions = {
+                    if (isUnlocked && state.items.isNotEmpty()) {
+                        TextButton(onClick = { exportAllLauncher.launch(null) }) {
+                            Icon(Icons.Rounded.FileDownload, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Export All")
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
@@ -240,15 +307,38 @@ fun StealthVaultScreen(
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = {
+                            if (isPinWorking) return@Button
                             when {
                                 pin.length < 4 -> err = "PIN must be 4–6 digits."
                                 pin != confirmPin -> err = "PINs do not match."
-                                else -> { viewModel.setPin(pin); isUnlocked = true; err = null }
+                                else -> {
+                                    err = null
+                                    isPinWorking = true
+                                    scope.launch {
+                                        try {
+                                            viewModel.savePin(pin)
+                                            isUnlocked = true
+                                            pin = ""
+                                            confirmPin = ""
+                                        } finally {
+                                            isPinWorking = false
+                                        }
+                                    }
+                                }
                             }
                         },
+                        enabled = !isPinWorking,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                    ) { Text("Save PIN & Enter Vault") }
+                    ) {
+                        if (isPinWorking) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Securing PIN…")
+                        } else {
+                            Text("Save PIN & Enter Vault")
+                        }
+                    }
                 }
             }
 
@@ -257,10 +347,11 @@ fun StealthVaultScreen(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.size(84.dp).prismaticBorderShader(42.dp, 2.dp, { ringTime }),
+                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+                        modifier = Modifier.size(80.dp),
                     ) {
-                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Lock, null, tint = LocalPranavColors.current.accentCyan, modifier = Modifier.size(38.dp))
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -271,24 +362,40 @@ fun StealthVaultScreen(
                     Spacer(Modifier.height(16.dp))
                     PranavGlowButton(
                         onClick = {
+                            if (isPinWorking) return@PranavGlowButton
                             val remSec = ((state.preferences.vaultLockoutUntilMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
                             if (remSec > 0L) {
                                 PranavHaptics.reject(hostView)
                                 err = "Too many attempts. Wait ${remSec}s."
                             } else {
+                                isPinWorking = true
+                                err = null
                                 scope.launch {
-                                    if (viewModel.verifyAndUpgradePin(pin)) {
-                                        PranavHaptics.confirm(hostView)
-                                        isUnlocked = true; pin = ""; err = null
-                                    } else {
-                                        PranavHaptics.reject(hostView)
-                                        err = "Incorrect PIN."
+                                    try {
+                                        if (viewModel.verifyAndUpgradePin(pin)) {
+                                            PranavHaptics.confirm(hostView)
+                                            isUnlocked = true; pin = ""; err = null
+                                        } else {
+                                            PranavHaptics.reject(hostView)
+                                            err = "Incorrect PIN."
+                                        }
+                                    } finally {
+                                        isPinWorking = false
                                     }
                                 }
                             }
                         },
+                        enabled = !isPinWorking,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Unlock with PIN", fontWeight = FontWeight.SemiBold) }
+                    ) {
+                        if (isPinWorking) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Verifying…", fontWeight = FontWeight.SemiBold)
+                        } else {
+                            Text("Unlock with PIN", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     if (bioReady && state.preferences.vaultBiometricEnabled) {
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(onClick = ::triggerBiometric, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
@@ -306,7 +413,27 @@ fun StealthVaultScreen(
                 val folderGroups = remember(state.items) { state.items.groupBy { it.vaultGroup } }
 
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Phase 2: Persistent Keystore encryption & uninstall data-loss warning + Export callout
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.WarningAmber, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Encrypted On-Device Only (AES-256 + Keystore)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    stringResource(R.string.vault_uninstall_warning),
+                                    style = TabularLabelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         VaultTab.entries.forEach { t ->
                             FilterChip(selected = activeTab == t, onClick = { activeTab = t }, label = { Text(t.label) })
                         }
@@ -317,7 +444,16 @@ fun StealthVaultScreen(
                             if (videos.isEmpty()) EmptyStateView(Icons.Rounded.VideoLibrary, "No Hidden Videos", "Hide videos from any 3-dot menu or multi-select bar.")
                             else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(videos, key = { it.id }) { item ->
-                                    VaultItemRow(item, viewModel.uriFor(item), { onPlayVaultVideo(viewModel.uriFor(item), item.originalDisplayName) }, { viewModel.unhideItem(item) }, { viewModel.deleteItem(item) })
+                                    VaultItemRow(
+                                        item = item,
+                                        onPlay = { onPlayVaultVideo(viewModel.uriFor(item), item.originalDisplayName) },
+                                        onExport = {
+                                            pendingExportItem = item
+                                            exportSingleLauncher.launch(item.originalDisplayName)
+                                        },
+                                        onUnhide = { viewModel.unhideItem(item) },
+                                        onDelete = { viewModel.deleteItem(item) },
+                                    )
                                 }
                             }
                         }
@@ -331,7 +467,7 @@ fun StealthVaultScreen(
                                             Spacer(Modifier.width(12.dp))
                                             Column(Modifier.weight(1f)) {
                                                 Text(group, style = MaterialTheme.typography.titleMedium)
-                                                Text("${list.size} hidden file(s)", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text("${list.size} encrypted file(s)", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                             OutlinedButton(onClick = { viewModel.unhideFolderGroup(group) }) { Text("Unhide All") }
                                         }
@@ -343,7 +479,16 @@ fun StealthVaultScreen(
                             if (music.isEmpty()) EmptyStateView(Icons.Rounded.MusicNote, "No Hidden Audio", "Hide music tracks from the Music library menu.")
                             else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(music, key = { it.id }) { item ->
-                                    VaultItemRow(item, viewModel.uriFor(item), { onPlayVaultAudio(viewModel.uriFor(item), item.originalDisplayName) }, { viewModel.unhideItem(item) }, { viewModel.deleteItem(item) })
+                                    VaultItemRow(
+                                        item = item,
+                                        onPlay = { onPlayVaultAudio(viewModel.uriFor(item), item.originalDisplayName) },
+                                        onExport = {
+                                            pendingExportItem = item
+                                            exportSingleLauncher.launch(item.originalDisplayName)
+                                        },
+                                        onUnhide = { viewModel.unhideItem(item) },
+                                        onDelete = { viewModel.deleteItem(item) },
+                                    )
                                 }
                             }
                         }
@@ -355,7 +500,13 @@ fun StealthVaultScreen(
 }
 
 @Composable
-private fun VaultItemRow(item: VaultItemEntity, uri: Uri, onPlay: () -> Unit, onUnhide: () -> Unit, onDelete: () -> Unit) {
+private fun VaultItemRow(
+    item: VaultItemEntity,
+    onPlay: () -> Unit,
+    onExport: () -> Unit,
+    onUnhide: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Surface(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onPlay),
         shape = RoundedCornerShape(14.dp),
@@ -363,17 +514,32 @@ private fun VaultItemRow(item: VaultItemEntity, uri: Uri, onPlay: () -> Unit, on
         border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
     ) {
         Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            MediaThumbnail(
-                uri = if (item.mediaType == "VIDEO") uri else null,
-                contentDescription = item.originalDisplayName,
-                fallbackIcon = if (item.mediaType == "VIDEO") Icons.Rounded.VideoLibrary else Icons.Rounded.MusicNote,
-                modifier = Modifier.size(width = 76.dp, height = 48.dp).clip(RoundedCornerShape(10.dp)),
-            )
+            Surface(
+                modifier = Modifier.size(width = 64.dp, height = 46.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (item.mediaType == "VIDEO") Icons.Rounded.VideoLibrary else Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Encrypted",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(12.dp),
+                    )
+                }
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(item.originalDisplayName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${FormatUtils.formatDuration(item.durationMs)} · ${FormatUtils.formatFileSize(item.sizeBytes)}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${FormatUtils.formatDuration(item.durationMs)} · ${FormatUtils.formatFileSize(item.sizeBytes)} · Encrypted", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            IconButton(onClick = onExport) { Icon(Icons.Rounded.FileDownload, "Export copy") }
             IconButton(onClick = onUnhide) { Icon(Icons.Rounded.LockOpen, "Unhide & Restore") }
             IconButton(onClick = onDelete) { Icon(Icons.Rounded.DeleteOutline, "Delete permanently", tint = MaterialTheme.colorScheme.error) }
         }

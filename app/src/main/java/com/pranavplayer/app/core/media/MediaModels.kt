@@ -40,9 +40,17 @@ data class VideoItem(
     val dismissedFromContinueWatching: Boolean = false,
     val isVaultItem: Boolean = false,
     val customThumbnailPath: String? = null,
+    val playCount: Int = 0,
+    val customTitle: String? = null,
+    val externalSubtitleUri: String? = null,
 ) {
     fun effectiveTitle(cleanTitleMode: Boolean): String =
-        if (cleanTitleMode) cinemaTitle else displayName.substringBeforeLast('.')
+        customTitle?.takeIf { it.isNotBlank() }
+            ?: if (cleanTitleMode) cinemaTitle else displayName.substringBeforeLast('.')
+
+    val hasAttachedSubtitle: Boolean get() = !externalSubtitleUri.isNullOrBlank()
+    val isInDownloads: Boolean get() = DownloadedLibraryHelper.isDownloadFolder(folderPath, folderName)
+    val isInMovies: Boolean get() = DownloadedLibraryHelper.isInMoviesFolder(folderPath, folderName)
 
     val progressFraction: Float
         get() = if (durationMs > 0L && positionMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -123,6 +131,7 @@ data class MusicTrack(
     val displayName: String,
     val folderName: String,
     val folderPath: String,
+    val volumeName: String = "external_primary",
     val absolutePath: String? = null,
     val durationMs: Long,
     val sizeBytes: Long,
@@ -133,7 +142,10 @@ data class MusicTrack(
     val isFavorite: Boolean = false,
     val isVaultItem: Boolean = false,
     val customThumbnailPath: String? = null,
-    val volumeName: String = "external_primary",
+    val year: Int? = null,
+    val genre: String? = null,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L,
 ) {
     val qualityBadge: String
         get() {

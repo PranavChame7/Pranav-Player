@@ -57,7 +57,8 @@ object MkvClusterScanner {
 }
 
 /**
- * Wraps Media3's `DefaultExtractorsFactory` with a VLC-style fallback seek engine:
+ * Wraps Media3's `DefaultExtractorsFactory` with a Matroska cluster-resync fallback seek engine:
+ * - Supports MP4, MKV, WebM, AVI, TS/M2TS, VOB/MPG/MPEG (MPEG-PS), and FLV via Media3's built-in extractors.
  * - Properly indexed MKV/MP4/WebM files pass straight through with zero overhead.
  * - Unindexed OR broken-Cues MKV files (missing `Cues` or 1-entry Cues mapping everything to `00:00`) are
  *   automatically upgraded to a linear byte-interpolated `SeekMap` + Matroska Cluster resync (`0x1F 0x43 0xB6 0x75`),
@@ -70,6 +71,7 @@ class SeekableLocalExtractorsFactory(
 
     private val delegate = DefaultExtractorsFactory()
         .setConstantBitrateSeekingEnabled(true)
+        .setTsExtractorTimestampSearchBytes(451_200)
 
     override fun createExtractors(): Array<Extractor> =
         delegate.createExtractors().map { wrapIfNeeded(it) }.toTypedArray()

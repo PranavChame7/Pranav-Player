@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,8 +55,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,11 +80,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.pranavplayer.app.core.datastore.VaultSecretGesture
 import com.pranavplayer.app.core.media.ChapterMarker
+import com.pranavplayer.app.core.ui.motion.LocalPranavMotionConfig
 import com.pranavplayer.app.core.ui.motion.PranavHaptics
 import com.pranavplayer.app.core.ui.motion.PranavMotion
-import com.pranavplayer.app.core.ui.shaders.shockwaveRippleShader
 import com.pranavplayer.app.core.ui.motion.rememberWavePhase
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
+import com.pranavplayer.app.core.ui.theme.LocalPranavTokens
+import com.pranavplayer.app.core.ui.theme.PranavShapes
+import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,47 +106,37 @@ fun PranavGlowButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    accentColor: Color = LocalPranavColors.current.accentCyan,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     containerColor: Color = MaterialTheme.colorScheme.primary,
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
-    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
+    shape: RoundedCornerShape = PranavShapes.Card,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
+    val motion = LocalPranavMotionConfig.current
     val scope = rememberCoroutineScope()
     val scale = remember { Animatable(1f) }
-    val rippleProgress = remember { Animatable(0f) }
-    var tapOrigin by remember { mutableStateOf(Offset.Zero) }
     var pressed by remember { mutableStateOf(false) }
 
     Surface(
         modifier = modifier
+            .sizeIn(minHeight = PranavSpace.MinTouchTarget)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(shape)
-            .shockwaveRippleShader({ tapOrigin }, { rippleProgress.value }, accentColor)
-            .pointerInput(enabled) {
+            .pointerInput(enabled, motion.isReduced) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
-                    onPress = { offset ->
-                        tapOrigin = offset
+                    onPress = {
                         pressed = true
-                        scale.animateTo(0.92f, PranavMotion.spatialSnappy())
+                        if (!motion.isReduced) scale.animateTo(PranavMotion.CARD_PRESS_SCALE, PranavMotion.cardPressSpring())
                         val released = tryAwaitRelease()
                         pressed = false
+                        if (!motion.isReduced) {
+                            scope.launch { scale.animateTo(1f, PranavMotion.cardPressSpring()) }
+                        }
                         if (released) {
                             PranavHaptics.primaryAction(view)
-                            scope.launch {
-                                rippleProgress.snapTo(0.01f)
-                                rippleProgress.animateTo(1f, PranavMotion.effectDefault())
-                                rippleProgress.snapTo(0f)
-                            }
-                            scope.launch {
-                                scale.animateTo(1.03f, PranavMotion.spatialBouncy())
-                                scale.animateTo(1f, PranavMotion.spatialDefault())
-                            }
                             onClick()
-                        } else {
-                            scale.animateTo(1f, PranavMotion.spatialDefault())
                         }
                     },
                 )
@@ -149,10 +144,10 @@ fun PranavGlowButton(
         shape = shape,
         color = if (enabled) containerColor else containerColor.copy(alpha = 0.4f),
         contentColor = contentColor,
-        border = BorderStroke(1.dp, if (pressed) accentColor.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.12f)),
+        border = BorderStroke(1.dp, if (pressed) accentColor.copy(alpha = 0.85f) else LocalPranavColors.current.hairlineBorder),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = PranavSpace.Sm, vertical = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -161,42 +156,39 @@ fun PranavGlowButton(
     }
 }
 
-/** Tactile Elastic Icon Button with spring press, subtle rim bloom & light haptic. */
+/** Tactile Icon Button meeting 48 dp minimum touch target with spring press & light haptic. */
 @Composable
 fun PranavIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
-    glowColor: Color = LocalPranavColors.current.accentCyan,
+    size: Dp = PranavSpace.MinTouchTarget,
+    glowColor: Color = MaterialTheme.colorScheme.primary,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
+    val motion = LocalPranavMotionConfig.current
     val scope = rememberCoroutineScope()
     val scale = remember { Animatable(1f) }
     var pressed by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
+            .sizeIn(minWidth = PranavSpace.MinTouchTarget, minHeight = PranavSpace.MinTouchTarget)
             .size(size)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(CircleShape)
-            .background(if (pressed) glowColor.copy(alpha = 0.22f) else Color.Transparent)
-            .pointerInput(Unit) {
+            .background(if (pressed) glowColor.copy(alpha = 0.18f) else Color.Transparent)
+            .pointerInput(motion.isReduced) {
                 detectTapGestures(
                     onPress = {
                         pressed = true
-                        scale.animateTo(0.88f, PranavMotion.spatialSnappy())
+                        if (!motion.isReduced) scale.animateTo(0.92f, PranavMotion.cardPressSpring())
                         val ok = tryAwaitRelease()
                         pressed = false
+                        if (!motion.isReduced) scope.launch { scale.animateTo(1f, PranavMotion.cardPressSpring()) }
                         if (ok) {
                             PranavHaptics.lightTap(view)
-                            scope.launch {
-                                scale.animateTo(1.06f, PranavMotion.spatialBouncy())
-                                scale.animateTo(1f, PranavMotion.spatialDefault())
-                            }
                             onClick()
-                        } else {
-                            scale.animateTo(1f, PranavMotion.spatialDefault())
                         }
                     },
                 )
@@ -208,9 +200,7 @@ fun PranavIconButton(
 }
 
 /**
- * Shape-Morphing Play / Pause Button:
- * Smoothly morphs container shape (Squircle 28% <-> Circle 50%) with spring bounce AND morphs the
- * Play triangle geometry seamlessly into Pause bars with an expanding shockwave glow pulse.
+ * Shape-Morphing Play / Pause Button (Phase 3: exact 200 ms icon morph, respects remove-animations).
  */
 @Composable
 fun MorphingPlayPauseButton(
@@ -222,46 +212,38 @@ fun MorphingPlayPauseButton(
     iconColor: Color = MaterialTheme.colorScheme.onPrimary,
 ) {
     val view = LocalView.current
+    val motion = LocalPranavMotionConfig.current
     val scope = rememberCoroutineScope()
-    val morph by animateFloatAsState(if (isPlaying) 1f else 0f, PranavMotion.spatialBouncy(), label = "ppMorph")
+    val morph by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = if (motion.isReduced) snap() else PranavMotion.playPauseMorphSpec(),
+        label = "ppMorph",
+    )
     val pressScale = remember { Animatable(1f) }
-    val pulseProgress = remember { Animatable(0f) }
-    var tapCenter by remember { mutableStateOf(Offset.Zero) }
-    val cornerPercent = (50f - 22f * morph).roundToInt().coerceIn(24, 50)
+    val cornerPercent = (50f - 20f * morph).roundToInt().coerceIn(28, 50)
 
     Surface(
         modifier = modifier
+            .sizeIn(minWidth = PranavSpace.MinTouchTarget, minHeight = PranavSpace.MinTouchTarget)
             .size(buttonSize)
             .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
             .clip(RoundedCornerShape(percent = cornerPercent))
-            .shockwaveRippleShader({ tapCenter }, { pulseProgress.value }, LocalPranavColors.current.accentCyan)
-            .pointerInput(Unit) {
+            .pointerInput(motion.isReduced) {
                 detectTapGestures(
-                    onPress = { pos ->
-                        tapCenter = pos
-                        pressScale.animateTo(0.88f, PranavMotion.spatialSnappy())
+                    onPress = {
+                        if (!motion.isReduced) pressScale.animateTo(0.92f, PranavMotion.cardPressSpring())
                         val ok = tryAwaitRelease()
+                        if (!motion.isReduced) scope.launch { pressScale.animateTo(1f, PranavMotion.cardPressSpring()) }
                         if (ok) {
                             PranavHaptics.confirm(view)
-                            scope.launch {
-                                pulseProgress.snapTo(0.01f)
-                                pulseProgress.animateTo(1f, PranavMotion.effectDefault())
-                                pulseProgress.snapTo(0f)
-                            }
-                            scope.launch {
-                                pressScale.animateTo(1.08f, PranavMotion.spatialBouncy())
-                                pressScale.animateTo(1f, PranavMotion.spatialDefault())
-                            }
                             onClick()
-                        } else {
-                            pressScale.animateTo(1f, PranavMotion.spatialDefault())
                         }
                     },
                 )
             },
         shape = RoundedCornerShape(percent = cornerPercent),
         color = containerColor,
-        shadowElevation = 6.dp,
+        shadowElevation = 4.dp,
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(buttonSize * 0.27f)) {
             val w = size.width
@@ -341,14 +323,14 @@ fun FavoriteHeartBurstButton(
                 val dist = maxR * (0.35f + 0.65f * p)
                 val px = cx + cos(angle) * dist
                 val py = cy + sin(angle) * dist
-                val color = if (i % 2 == 0) Color(0xFF00E5FF) else Color(0xFFF43F5E)
+                val color = if (i % 2 == 0) Color(0xFFFFB547) else Color(0xFFFFD180)
                 drawCircle(color.copy(alpha = alpha), radius = 2.6.dp.toPx() * (1f - p * 0.4f), center = Offset(px, py))
             }
         }
         Icon(
             imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             contentDescription = "Favorite",
-            tint = if (isFavorite) Color(0xFFF43F5E) else inactiveTint,
+            tint = if (isFavorite) MaterialTheme.colorScheme.primary else inactiveTint,
             modifier = Modifier
                 .size(24.dp)
                 .graphicsLayer { scaleX = heartScale.value; scaleY = heartScale.value },
@@ -558,7 +540,6 @@ fun GlowingVideoSeekbar(
     val trackThickness by animateDpAsState(if (isDragging) 7.dp else 4.dp, PranavMotion.spatialSnappy(), label = "vidTrack")
     val thumbRadius by animateDpAsState(if (isDragging) 9.5.dp else 6.5.dp, PranavMotion.spatialBouncy(), label = "vidThumb")
     val accent = MaterialTheme.colorScheme.primary
-    val accentGradient = LocalPranavColors.current.accentGradient
 
     fun checkChapterHaptic(ms: Long) {
         val chs = latestChapters
@@ -629,7 +610,7 @@ fun GlowingVideoSeekbar(
         )
         if (activeX > 1f) {
             drawRoundRect(
-                brush = accentGradient,
+                brush = LocalPranavColors.current.accentGradient,
                 topLeft = Offset(0f, cy - strokePx / 2f),
                 size = Size(activeX, strokePx),
                 cornerRadius = CornerRadius(strokePx, strokePx),
@@ -802,7 +783,7 @@ fun LiquidLevelCapsule(
     val barBrush = when {
         isBoost -> Brush.verticalGradient(listOf(colors.boostAmber, colors.accentViolet))
         isVolume -> Brush.verticalGradient(listOf(colors.accentCyan, colors.accentViolet))
-        else -> Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B)))
+        else -> Brush.verticalGradient(listOf(colors.boostAmber, colors.boostAmber))
     }
 
     Surface(
@@ -819,7 +800,7 @@ fun LiquidLevelCapsule(
             Icon(
                 imageVector = if (isVolume) Icons.Rounded.VolumeUp else Icons.Rounded.Brightness6,
                 contentDescription = null,
-                tint = if (isBoost) colors.boostAmber else if (isVolume) colors.accentCyan else Color(0xFFFDE047),
+                tint = if (isBoost) colors.boostAmber else colors.accentCyan,
                 modifier = Modifier.size(20.dp),
             )
             Box(
@@ -917,6 +898,10 @@ fun ZoomMagneticPill(
  * Modern Frosted Glass Circular Icon Button with spring press squish, specular rim border,
  * and active accent glow — used across Video Player HUD & Music Now Playing.
  */
+/**
+ * Frosted Glass Circular Icon Button — strictly for Video Player HUD & Artwork Overlays.
+ * Meets 48 dp minimum touch target.
+ */
 @Composable
 fun ModernGlassIconButton(
     icon: ImageVector,
@@ -924,34 +909,32 @@ fun ModernGlassIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
-    size: Dp = 44.dp,
+    size: Dp = PranavSpace.MinTouchTarget,
     iconSize: Dp = 22.dp,
     activeTint: Color = MaterialTheme.colorScheme.primary,
 ) {
     val view = LocalView.current
+    val motion = LocalPranavMotionConfig.current
+    val tokens = LocalPranavTokens.current
     val scope = rememberCoroutineScope()
     val scale = remember { Animatable(1f) }
-    val colors = LocalPranavColors.current
-    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else Color(0x8810141E)
-    val rimBrush = if (active) {
-        Brush.verticalGradient(listOf(activeTint.copy(alpha = 0.85f), activeTint.copy(alpha = 0.25f)))
-    } else {
-        colors.glassHighlightBorder
-    }
+    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else tokens.overlayGlassFill
+    val borderColor = if (active) activeTint.copy(alpha = 0.72f) else tokens.overlayGlassBorder
 
     Box(
         modifier = modifier
+            .sizeIn(minWidth = PranavSpace.MinTouchTarget, minHeight = PranavSpace.MinTouchTarget)
             .size(size)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(CircleShape)
             .background(bgColor)
-            .border(1.dp, rimBrush, CircleShape)
-            .pointerInput(Unit) {
+            .border(1.dp, borderColor, CircleShape)
+            .pointerInput(motion.isReduced) {
                 detectTapGestures(
                     onPress = {
-                        scope.launch { scale.animateTo(0.89f, PranavMotion.spatialSnappy()) }
+                        if (!motion.isReduced) scope.launch { scale.animateTo(0.92f, PranavMotion.cardPressSpring()) }
                         val released = tryAwaitRelease()
-                        scope.launch { scale.animateTo(1f, PranavMotion.spatialBouncy()) }
+                        if (!motion.isReduced) scope.launch { scale.animateTo(1f, PranavMotion.cardPressSpring()) }
                         if (released) {
                             PranavHaptics.lightTap(view)
                             onClick()
@@ -964,15 +947,14 @@ fun ModernGlassIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (active) activeTint else Color.White,
+            tint = if (active) activeTint else tokens.overlayText,
             modifier = Modifier.size(iconSize),
         )
     }
 }
 
 /**
- * Modern Frosted Glass Pill Action Button with optional leading icon, specular highlight border,
- * and tactile spring press physics.
+ * Frosted Glass Pill Action Button — strictly for Video Player HUD & Artwork Overlays.
  */
 @Composable
 fun ModernGlassPillButton(
@@ -984,28 +966,26 @@ fun ModernGlassPillButton(
     activeTint: Color = MaterialTheme.colorScheme.primary,
 ) {
     val view = LocalView.current
+    val motion = LocalPranavMotionConfig.current
+    val tokens = LocalPranavTokens.current
     val scope = rememberCoroutineScope()
     val scale = remember { Animatable(1f) }
-    val colors = LocalPranavColors.current
-    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else Color(0x8810141E)
-    val rimBrush = if (active) {
-        Brush.horizontalGradient(listOf(activeTint.copy(alpha = 0.90f), colors.accentViolet.copy(alpha = 0.55f)))
-    } else {
-        colors.glassHighlightBorder
-    }
+    val bgColor = if (active) activeTint.copy(alpha = 0.22f) else tokens.overlayGlassFill
+    val borderColor = if (active) activeTint.copy(alpha = 0.72f) else tokens.overlayGlassBorder
 
     Row(
         modifier = modifier
+            .sizeIn(minHeight = 40.dp)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(PranavShapes.Pill)
             .background(bgColor)
-            .border(1.dp, rimBrush, RoundedCornerShape(16.dp))
-            .pointerInput(Unit) {
+            .border(1.dp, borderColor, PranavShapes.Pill)
+            .pointerInput(motion.isReduced) {
                 detectTapGestures(
                     onPress = {
-                        scope.launch { scale.animateTo(0.92f, PranavMotion.spatialSnappy()) }
+                        if (!motion.isReduced) scope.launch { scale.animateTo(PranavMotion.CARD_PRESS_SCALE, PranavMotion.cardPressSpring()) }
                         val released = tryAwaitRelease()
-                        scope.launch { scale.animateTo(1f, PranavMotion.spatialBouncy()) }
+                        if (!motion.isReduced) scope.launch { scale.animateTo(1f, PranavMotion.cardPressSpring()) }
                         if (released) {
                             PranavHaptics.lightTap(view)
                             onClick()
@@ -1013,15 +993,15 @@ fun ModernGlassPillButton(
                     },
                 )
             }
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (active) activeTint else Color.White.copy(alpha = 0.92f),
+                tint = if (active) activeTint else tokens.overlayText,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -1029,7 +1009,7 @@ fun ModernGlassPillButton(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (active) Color.White else Color.White.copy(alpha = 0.94f),
+            color = tokens.overlayText,
             maxLines = 1,
         )
     }

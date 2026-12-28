@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,7 +62,13 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -123,10 +130,15 @@ import com.pranavplayer.app.core.datastore.VideoFilter
 import com.pranavplayer.app.core.datastore.VideoSortField
 import com.pranavplayer.app.core.media.DetailedMediaInfo
 import com.pranavplayer.app.core.media.FormatUtils
+import androidx.compose.ui.res.stringResource
 import com.pranavplayer.app.NextLibFallbackRequest
+import com.pranavplayer.app.R
+import com.pranavplayer.app.SmartVideoThumbRequest
 import com.pranavplayer.app.core.media.VideoItem
 import java.io.File
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
+import com.pranavplayer.app.core.ui.theme.PranavShapes
+import com.pranavplayer.app.core.ui.theme.PranavSpace
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -156,6 +168,7 @@ fun MediaThumbnail(
     modifier: Modifier = Modifier,
     fallbackIcon: ImageVector = Icons.Rounded.VideoLibrary,
     customImagePath: String? = null,
+    videoDurationMs: Long = 0L,
 ) {
     val context = LocalContext.current
     val customFile = remember(customImagePath) {
@@ -181,7 +194,12 @@ fun MediaThumbnail(
         return
     }
     var useNextLibFallback by remember(uri) { mutableStateOf(false) }
-    val modelData: Any = if (useNextLibFallback) NextLibFallbackRequest(uri) else uri
+    val isVideoThumb = fallbackIcon == Icons.Rounded.VideoLibrary
+    val modelData: Any = when {
+        useNextLibFallback -> NextLibFallbackRequest(uri)
+        isVideoThumb -> SmartVideoThumbRequest(uri, videoDurationMs)
+        else -> uri
+    }
     val request = remember(modelData) { ImageRequest.Builder(context).data(modelData).crossfade(true).build() }
     SubcomposeAsyncImage(
         model = request,
@@ -203,8 +221,14 @@ fun MediaThumbnail(
 }
 
 @Composable
-fun AlbumArtwork(uri: Uri?, title: String, modifier: Modifier = Modifier) {
-    MediaThumbnail(uri = uri, contentDescription = title, modifier = modifier, fallbackIcon = Icons.Rounded.MusicNote)
+fun AlbumArtwork(uri: Uri?, title: String, modifier: Modifier = Modifier, customImagePath: String? = null) {
+    MediaThumbnail(
+        uri = uri,
+        contentDescription = title,
+        modifier = modifier,
+        fallbackIcon = Icons.Rounded.MusicNote,
+        customImagePath = customImagePath,
+    )
 }
 
 @Composable
@@ -212,9 +236,9 @@ fun FolderCollageThumbnail(previewUris: List<Uri>, modifier: Modifier = Modifier
     val colors = LocalPranavColors.current
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(PranavShapes.Thumbnail)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(14.dp)),
+            .border(1.dp, colors.hairlineBorder, PranavShapes.Thumbnail),
     ) {
         when {
             !customImagePath.isNullOrBlank() -> MediaThumbnail(null, null, Modifier.fillMaxSize(), customImagePath = customImagePath)
@@ -269,24 +293,61 @@ fun MetadataPill(
     }
 }
 
+/**
+ * Phase 4 Video Thumbnail:
+ * - 8 dp corners, duration chip, thin 3 dp amber progress bar, quality badge, NEW dot, and clear selected state.
+ */
 @Composable
 fun VideoThumbnailBox(
     video: VideoItem,
     modifier: Modifier = Modifier,
     aspectRatio: Float = 16f / 9f,
-    showBadges: Boolean = false,
+    showBadges: Boolean = true,
+    isSelected: Boolean = false,
 ) {
     val colors = LocalPranavColors.current
     Box(
         modifier = modifier
             .aspectRatio(aspectRatio)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(PranavShapes.Thumbnail)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(10.dp)),
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else colors.hairlineBorder,
+                shape = PranavShapes.Thumbnail,
+            ),
     ) {
-        MediaThumbnail(video.uri, video.cleanTitle, Modifier.fillMaxSize(), customImagePath = video.customThumbnailPath)
+        MediaThumbnail(video.uri, video.cleanTitle, Modifier.fillMaxSize(), customImagePath = video.customThumbnailPath, videoDurationMs = video.durationMs)
 
-        // Overlay 1: Clean bottom-right duration pill
+        // NEW dot (top-start) for unwatched new videos
+        if (showBadges && video.isNew && !isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .border(1.5.dp, Color.Black.copy(alpha = 0.72f), CircleShape),
+            )
+        }
+
+        // Quality badge (top-end: 4K / 1080p / 720p / HDR)
+        if (showBadges) {
+            val qualityText = video.hdrBadge?.let {
+                if (video.resolutionBadge != null) "${video.resolutionBadge} · HDR" else "HDR"
+            } ?: video.resolutionBadge
+            if (!qualityText.isNullOrBlank()) {
+                MetadataPill(
+                    text = qualityText,
+                    containerColor = Color.Black.copy(alpha = 0.76f),
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                )
+            }
+        }
+
+        // Duration chip (bottom-right)
         MetadataPill(
             text = FormatUtils.formatDuration(video.durationMs),
             containerColor = Color.Black.copy(alpha = 0.78f),
@@ -296,10 +357,87 @@ fun VideoThumbnailBox(
                 .padding(horizontal = 6.dp, vertical = if (video.progressFraction > 0.01f && !video.isWatched) 7.dp else 6.dp),
         )
 
-        // Overlay 2: Slim 3dp VLC-orange progress bar only if partially watched
+        // Thin 3 dp single-accent progress bar
         if (video.progressFraction > 0.01f && !video.isWatched) {
             Box(Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter).background(colors.progressTrack)) {
-                Box(Modifier.fillMaxWidth(video.progressFraction).fillMaxHeight().background(colors.accentGradient))
+                Box(Modifier.fillMaxWidth(video.progressFraction).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            }
+        }
+
+        // Clear selected state overlay
+        if (isSelected) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)))
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+}
+
+/** Proper error state view with retry action (Phase 4). */
+@Composable
+fun ErrorStateView(
+    title: String,
+    subtitle: String,
+    actionLabel: String = "Try Again",
+    onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    EmptyStateView(
+        icon = Icons.Rounded.ErrorOutline,
+        title = title,
+        subtitle = subtitle,
+        actionLabel = actionLabel,
+        onAction = onRetry,
+        modifier = modifier,
+    )
+}
+
+/** Proper loading shimmer skeleton for Home & Video lists (Phase 4). */
+@Composable
+fun VideoHomeLoadingSkeleton(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Large Continue Watching 16:9 hero skeleton
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(PranavShapes.Card)
+                .shimmerPlaceholder(),
+        )
+        // New Downloads row skeleton
+        Box(Modifier.width(140.dp).height(18.dp).clip(PranavShapes.Thumbnail).shimmerPlaceholder())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            repeat(2) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .aspectRatio(16f / 9f)
+                        .clip(PranavShapes.Card)
+                        .shimmerPlaceholder(),
+                )
+            }
+        }
+        // Folders / videos rows skeleton
+        Box(Modifier.width(100.dp).height(18.dp).clip(PranavShapes.Thumbnail).shimmerPlaceholder())
+        repeat(4) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(width = 112.dp, height = 64.dp).clip(PranavShapes.Thumbnail).shimmerPlaceholder())
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth(0.75f).height(16.dp).clip(PranavShapes.Thumbnail).shimmerPlaceholder())
+                    Box(Modifier.fillMaxWidth(0.45f).height(12.dp).clip(PranavShapes.Thumbnail).shimmerPlaceholder())
+                }
             }
         }
     }
@@ -333,7 +471,7 @@ fun ResumeLastVideoFab(
                 icon = { Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume") },
                 text = {
                     Column {
-                        Text("Resume", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Text(stringResource(R.string.action_resume), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         Text(
                             text = video.effectiveTitle(cleanTitleMode),
                             style = TabularLabelSmall,
@@ -466,8 +604,6 @@ fun PermissionGateView(
     title: String,
     subtitle: String,
     onRequestPermission: () -> Unit,
-    onOpenAllFilesAccess: () -> Unit,
-    showAllFilesOption: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -482,12 +618,7 @@ fun PermissionGateView(
                 Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 Button(onClick = onRequestPermission, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Text("Allow Media Access")
-                }
-                if (showAllFilesOption) {
-                    OutlinedButton(onClick = onOpenAllFilesAccess, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                        Text("Optional: Enable All-Files Access")
-                    }
+                    Text(stringResource(R.string.permission_allow_media))
                 }
             }
         }
@@ -508,7 +639,7 @@ fun SortAndFilterBottomSheet(
     var applyToFolderOnly by remember(folderScopeName, isUsingFolderOverride) {
         mutableStateOf(folderScopeName != null && isUsingFolderOverride)
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    ModalBottomSheet(onDismissRequest = onDismiss, shape = PranavShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -564,7 +695,7 @@ fun FolderSortBottomSheet(
     onSelect: (FolderSortField, SortDirection) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    ModalBottomSheet(onDismissRequest = onDismiss, shape = PranavShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Sort Folders", style = MaterialTheme.typography.titleLarge)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -591,17 +722,28 @@ fun FolderSortBottomSheet(
     }
 }
 
+/**
+ * Phase 4 Long-Press Video Details Sheet:
+ * Large 16:9 still, title, year, size, audio & subtitle tracks, Resume, Start over, and all file actions.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoActionsBottomSheet(
     video: VideoItem,
     cleanTitleMode: Boolean,
+    detailsInfo: DetailedMediaInfo? = null,
+    isLoadingDetails: Boolean = false,
     onPlay: () -> Unit,
     onPlayFromStart: () -> Unit,
+    onSelectMultiple: () -> Unit = {},
     onPlayAsAudio: () -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onToggleWatched: () -> Unit,
+    onEditTitle: () -> Unit = {},
+    onAttachSubtitle: () -> Unit = {},
+    onClearAttachedSubtitle: () -> Unit = {},
+    onMoveToMovies: () -> Unit = {},
     onRename: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit,
@@ -611,31 +753,117 @@ fun VideoActionsBottomSheet(
     onMediaInfo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    ModalBottomSheet(onDismissRequest = onDismiss, shape = PranavShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                VideoThumbnailBox(video, Modifier.width(96.dp), showBadges = false)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(video.effectiveTitle(cleanTitleMode), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${FormatUtils.formatFileSize(video.sizeBytes)} · ${video.folderName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Large 16:9 still
+                VideoThumbnailBox(video = video, modifier = Modifier.fillMaxWidth(), showBadges = true)
+
+                // Title, Year, Size, Folder
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = video.effectiveTitle(cleanTitleMode),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val metaLine = buildList {
+                        video.year?.let { add(it.toString()) }
+                        add(FormatUtils.formatFileSize(video.sizeBytes))
+                        video.resolutionBadge?.let { add(it) }
+                        add(video.folderName)
+                    }.joinToString(" · ")
+                    Text(metaLine, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                // Audio & Subtitle tracks summary
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = PranavShapes.Card,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (isLoadingDetails && detailsInfo == null) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Text("Reading audio & subtitle tracks…", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            val audioSummary = detailsInfo?.audioTracks?.takeIf { it.isNotEmpty() }?.joinToString(" · ") { t ->
+                                listOfNotNull(t.language, t.codec, t.details.substringBefore(" ·")).joinToString(" ")
+                            } ?: video.audioCodecBadge ?: "Default audio"
+                            val subSummary = buildList {
+                                if (video.hasAttachedSubtitle) add("Attached external sub")
+                                detailsInfo?.subtitleTracks?.forEach { s ->
+                                    add(listOfNotNull(s.language, s.codec).joinToString(" ").ifBlank { "Embedded" })
+                                }
+                            }.distinct().take(4).joinToString(" · ").ifBlank { "No embedded subtitles" }
+
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.Audiotrack, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Text(audioSummary, style = TabularLabelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.Subtitles, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Text(subSummary, style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+
+                // Primary action buttons: Resume (or Play) + Start over
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onPlay,
+                        modifier = Modifier.weight(1f).heightIn(min = PranavSpace.MinTouchTarget),
+                        shape = PranavShapes.Card,
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (video.isInProgress) "Resume" else "Play", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onPlayFromStart,
+                        modifier = Modifier.weight(1f).heightIn(min = PranavSpace.MinTouchTarget),
+                        shape = PranavShapes.Card,
+                    ) {
+                        Icon(Icons.Rounded.Replay, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Start over", maxLines = 1)
+                    }
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = LocalPranavColors.current.hairlineBorder)
-            SheetActionRow(Icons.Rounded.PlayArrow, if (video.isInProgress) "Resume Playback" else "Play", onPlay)
-            if (video.positionMs > 1_000L) SheetActionRow(Icons.Rounded.Replay, "Play from Start", onPlayFromStart)
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = LocalPranavColors.current.hairlineBorder)
+            SheetActionRow(Icons.Rounded.CheckBox, "Select Multiple", onSelectMultiple)
+            SheetActionRow(Icons.Rounded.Edit, "Edit Title", onEditTitle)
+            SheetActionRow(
+                Icons.Rounded.Subtitles,
+                if (video.hasAttachedSubtitle) "Change Attached Subtitle" else "Attach Subtitle",
+                onAttachSubtitle,
+            )
+            if (video.hasAttachedSubtitle) {
+                SheetActionRow(Icons.Rounded.Replay, "Remove Attached Subtitle", onClearAttachedSubtitle)
+            }
+            if (!video.isInMovies && !video.isVaultItem) {
+                SheetActionRow(Icons.Rounded.DriveFileMove, "Move to Movies", onMoveToMovies)
+            }
             SheetActionRow(Icons.Rounded.Headphones, "Play as Background Audio", onPlayAsAudio)
             SheetActionRow(if (video.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (video.isFavorite) "Remove from Favorites" else "Add to Favorites", onToggleFavorite)
             SheetActionRow(Icons.Rounded.PlaylistAdd, "Add to Playlist", onAddToPlaylist)
             SheetActionRow(if (video.isWatched) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle, if (video.isWatched) "Mark as Unwatched" else "Mark as Watched", onToggleWatched)
-            SheetActionRow(Icons.Rounded.DriveFileRenameOutline, "Rename", onRename)
+            SheetActionRow(Icons.Rounded.DriveFileRenameOutline, "Rename File", onRename)
             SheetActionRow(Icons.Rounded.Share, "Share", onShare)
             SheetActionRow(Icons.Rounded.Lock, "Hide to Vault", onHideToVault)
             SheetActionRow(Icons.Rounded.PermMedia, "Use Custom Thumbnail", onPickCustomThumbnail)
             if (!video.customThumbnailPath.isNullOrBlank()) {
                 SheetActionRow(Icons.Rounded.Replay, "Reset to Auto Thumbnail", onResetCustomThumbnail)
             }
-            SheetActionRow(Icons.Rounded.Info, "Detailed Media Info", onMediaInfo)
+            SheetActionRow(Icons.Rounded.Info, "Full Media Info", onMediaInfo)
             SheetActionRow(Icons.Rounded.Delete, "Delete Video", onDelete, isDestructive = true)
         }
     }
@@ -663,7 +891,7 @@ fun MediaInfoBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+    ModalBottomSheet(onDismissRequest = onDismiss, shape = PranavShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -736,14 +964,49 @@ private fun InfoPair(k: String, v: String) {
 }
 
 @Composable
+fun EditTitleDialog(
+    initialTitle: String,
+    hasCustomTitle: Boolean,
+    onConfirm: (String) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit Title") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                    label = { Text("Display title") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (hasCustomTitle) {
+                    TextButton(onClick = onReset) { Text("Reset to auto-cleaned title") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(title.trim()) }, enabled = title.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
 fun RenameDialog(initialName: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember(initialName) { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rename File") },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("File name") }, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank() && name != initialName) { Text("Rename") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank() && name != initialName) { Text(stringResource(R.string.action_rename)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
@@ -753,8 +1016,8 @@ fun DeleteConfirmDialog(count: Int, singleName: String? = null, onConfirm: () ->
         onDismissRequest = onDismiss,
         title = { Text(if (count == 1) "Delete Item?" else "Delete $count Items?") },
         text = { Text(if (count == 1 && singleName != null) "\"$singleName\" will be permanently removed." else "$count items will be permanently removed from storage.") },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 

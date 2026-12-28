@@ -27,6 +27,42 @@ import javax.inject.Singleton
  * - Uses Android MediaMetadataRetriever fast keyframe lookup with NextLib FFmpeg fallback for
  *   MKV / HEVC 10-bit / AV1 / FLV videos.
  */
+/** Pure JVM-testable luminance analyzer so black opening frames are skipped for thumbnails. */
+object ThumbnailBrightnessAnalyzer {
+    const val DARK_LUMA_THRESHOLD = 18.0
+
+    fun averageLumaFromRgb(pixels: IntArray): Double {
+        if (pixels.isEmpty()) return 0.0
+        var sum = 0.0
+        val step = (pixels.size / 128).coerceAtLeast(1)
+        var count = 0
+        var i = 0
+        while (i < pixels.size) {
+            val px = pixels[i]
+            val r = (px shr 16) and 0xFF
+            val g = (px shr 8) and 0xFF
+            val b = px and 0xFF
+            sum += 0.299 * r + 0.587 * g + 0.114 * b
+            count++
+            i += step
+        }
+        return if (count > 0) sum / count else 0.0
+    }
+
+    fun isTooDark(pixels: IntArray, threshold: Double = DARK_LUMA_THRESHOLD): Boolean =
+        averageLumaFromRgb(pixels) < threshold
+
+    fun candidateTimestampsUs(durationMs: Long): List<Long> {
+        if (durationMs <= 0L) return listOf(5_000_000L, 15_000_000L, 0L)
+        val durUs = durationMs * 1_000L
+        return listOf(
+            (durUs * 15L) / 100L,
+            (durUs * 25L) / 100L,
+            (durUs * 35L) / 100L,
+        ).distinct()
+    }
+}
+
 @Singleton
 class ThumbnailManager @Inject constructor(
     @ApplicationContext private val context: Context,

@@ -1,3 +1,58 @@
+## v9.6.0 (versionCode 96) — GitHub Actions CI Fix & Runtime Hardening
+
+- **Fixed GitHub Actions Build-Tools Blocker (`.github/workflows/build.yml`):** Replaced invalid `build-tools;38.0.0` with `build-tools;36.0.0` plus dynamic `apksigner`/`aapt2`/`zipalign` resolution matching `compileSdk = 36`, made Manrope font build-time download atomic so failed curls can never break `aapt2`, and hardened the 16 KB ELF `LOAD` segment flag parser for multi-token `R E` flags.
+- **Prevented Recents Chrome Intent Replay (`MainActivity.kt`, `PranavCoreTests.kt`):** Guarded cold launch `ACTION_VIEW` handling against `Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY` via `ExternalMediaIntentHelper.shouldConsumeLaunchIntent`, backed by a JVM unit test.
+- **Pop-Up MediaSession & Zero-Idle Battery Ticker (`PopupVideoService.kt`):** Attached `MediaStyleNotificationHelper.MediaStyle` from `SharedVideoSessionManager.videoMediaSession` to the pop-up foreground notification, refreshed notification metadata on sibling switching, and stopped the external-subtitle ticker completely when paused or when no external cues are loaded.
+- **Live Downmix Reconfiguration Hardening (`SharedVideoSessionManager.kt`):** Re-binds the active `MediaItem` at the exact current timestamp after `stop()` so `RustAudioProcessor` reliably reconfigures channel downmix without losing position.
+- **Version Sync:** Updated `app/build.gradle.kts`, `rust/video_core/Cargo.toml`, `PranavBackupManager.kt`, `README.md`, and `.github/workflows/build.yml` to `9.6.0` (`versionCode = 96`).
+
+# Changelog — Pranav Player V9.5 (`9.5.0`)
+
+## v9.5.0 (versionCode 95) — Complete Unified Release (Phases 1 + 2 + 3 + 4 + 5)
+- **Unified All 5 Phases:** Merged all 22 Phase 2 bug fixes cleanly into the complete Phase 1 + 3 + 4 + 5 codebase and bumped `versionCode = 95`, `versionName = "9.5.0"`, and `video_core = 9.5.0`.
+- **Phase 2 Highlights Merged:** Real-prefs wait gate before player creation; ViewModel/effect player lifecycle & modularized `VideoPlayerState` / `VideoPlayerSubtitleLayer` / `VideoPlayerGestureLayer`; opt-in All Files Access + `Movie.en.srt` / `Subs/` matching; Chrome `OpenableColumns` + MediaStore key matching + MKV `octet-stream` + no intent replay; shared video `MediaSession`; paused "Ask before resuming"; frame-rate binary-search overlapping subtitles; live downmix reconfigure; `Dispatchers.Default` library pipeline + 1 s debounce + always-on video observer; `ON_RESUME` permission sync + Android 14 partial visual banner; non-black 15% cached thumbnails; Xiaomi/OEM brightness normalization; HDR-disabled pre-prepare Picture Enhance; zero paused polling loops; crossfade second-player Rust DSP; foreground `VaultTransferService` with progress, cancel, `StatFs` space check & uninstall/clear-data warning; moved-file progress preservation; first-play count upsert; dynamic skip step icons; expanded English/Hindi/Marathi `strings.xml`.
+
+# Changelog — Pranav Player V9.1 (`9.1.0`)
+
+## v9.1.0 (versionCode 91) — Phase 5: More Useful Features (built on Phases 1, 3 & 4)
+- **Android 12+ Auto PiP (`setAutoEnterEnabled`) & −10 / Play / +10 Buttons:** Live `PictureInPictureParams` sync with `setAutoEnterEnabled(true)` and `setSeamlessResizeEnabled(true)` on API 31+, custom −10s / Play-Pause / +10s `RemoteAction` controls, and clean auto-PiP disable on player exit.
+- **Sleep Timer — "End of this video":** Added an "End of this video" option to the Sleep Timer sheet that gently fades out over the final 5 seconds and pauses cleanly at `STATE_ENDED` without repeating or auto-advancing.
+- **On-Screen Subtitle Controls:** Drag subtitles vertically to move, pinch to resize (both directly on external subtitles and via on-screen adjust mode for embedded subtitles), plus quick on-screen `−50ms / Reset / +50ms` delay buttons.
+- **"Clear Voice" Preset:** Added `EqPreset.CLEAR_VOICE` (`DspSettings.withPreset`) lifting dialogue bands, trimming low rumble, zeroing bass boost, and engaging Night Mode DRC to soften loud effects, accessible as a 1-tap toggle in EQ and the More → Sound tile grid.
+- **Remembered Per-Series Skip Intro:** Added `SeriesLanguagePref.introEndMs` + `SkipIntroResolver` so marking the intro end once per series is remembered across episodes, with one-tap "Mark intro end" on screen and Update/Reset in More → Playback.
+- **Duration-Scaled & Fine Horizontal Seek:** Added `PlayerSeekMath.computeAdaptiveHorizontalSeekDeltaMs` scaling full-screen swipe span with movie length and dropping to ~5× finer precision when dragging slowly.
+- **New Toggleable Gestures:** Added **Swipe Down Center for PiP** and **Two-Finger Tap Play/Pause**, both toggleable in Settings → Playback → Player Gestures and documented in the Gesture Guide.
+
+### Phase 4 Details
+- **Quiet Private Cinema Palette & Single Accent:** Enforced `#0B0E14` / `#141A24` / `#1D2533` with single `#FFB547` Cinema Amber accent across controls, widgets, and pop-up chrome (eliminating leftover cyan/violet/magenta accents), 16 dp cards, 8 dp thumbnails, 8 dp spacing, and 48 dp touch targets.
+- **Home Hierarchy:** Upgraded Home to **Large 16:9 Continue Watching Hero card** (title, time left, Resume button) → **New Downloads** → **Series** → **Folders**, keeping **All Videos** as the second tab, with a proper loading shimmer skeleton (`VideoHomeLoadingSkeleton`) and `ErrorStateView`.
+- **Video Cards & Long-Press Details Sheet:** Upgraded `VideoThumbnailBox` to show duration chip, thin 3 dp amber progress bar, quality badge, NEW dot, and clear selected state overlay. Long-pressing a video opens the rich **Details Sheet** with a large 16:9 still, title, year, size, extracted audio & subtitle tracks, Resume & Start Over buttons, Select Multiple, and all actions.
+- **Player Controls & Grouped More Tiles:** Updated the player bottom bar to **Lock, Subtitles, Audio, Speed, Aspect, PiP, More** (with side sheets in landscape and subtitles lifted above controls), and redesigned the More menu into icon tiles grouped as **Picture, Sound, Playback, Tools**.
+- **Pop-Up Player Visual Overhaul:** Created 11 custom vector drawables (`ic_popup_*.xml`) replacing all Android system icons and replaced all cyan borders/handles/edge-pill accents with `#FFB547` Cinema Amber and `#141A24` surfaces.
+- **Purposeful Motion (150–350 ms):** Tuned motion durations to 160–320 ms (thumbnail-to-player expand, soft press tilt on cards, Now Playing album-art flip), disabled extraneous carousel 3D rotation, and respected Android's "Remove animations" setting across NavHost and transitions.
+
+### Phase 3 Details
+- **New Downloads Row on Home:** Added `NewDownloadsCarousel` showing videos from `Download` newest first with `NEW` badge, file size, quality badge, attached-subtitle pill, and one-tap playback.
+- **Clean Downloaded Names & Editable Titles:** Upgraded `rust/video_core/src/filename.rs` and added `DownloadedNameCleaner` to strip website domains/prefixes, `@handles`, quality and release tags (`Title (Year)`). Added Room v8 → v9 non-destructive migration (`MIGRATION_8_9`, `MIGRATION_1_9`..`MIGRATION_7_9`) storing `customTitle`, plus **Edit Title** dialog with auto-reset.
+- **Incomplete Download Detection:** Added `DownloadIntegrityChecker` so `.crdownload` / `.part` / tiny / truncated / container-malformed files display **"This download looks incomplete"** instead of a cryptic codec error.
+- **Storage Cleaner:** Added `StorageCleanerScreen` (accessible from Home Downloads header & More) with **Watched Movies** sorted largest first, **Duplicates** via Rust 64-bit hasher, multi-select with live **"You will free X GB"** bar, and mandatory confirmation dialog.
+- **After a Movie Ends:** Added `MovieFinishedActionOverlay` offering **Keep**, **Move to Movies** (MediaStore `RELATIVE_PATH` move with Android 11+ write-request handling), **Delete** (with confirmation), and **Replay**.
+- **Permanent Subtitle Pairing:** Added **"Attach Subtitle"** / **"Change / Remove Attached Subtitle"** directly on movies in the actions sheet, persisted immediately to Room (`externalSubtitleUri`) with persistable URI permission so it is remembered forever.
+
+### Phase 1 Details
+- **Removed LibVLC:** Deleted `VlcNativeSessionManager.kt`, `VlcEngineController`, `AutoEngineSelector`, `VideoPlaybackEngine`, its DataStore key and backup field, ProGuard rules, licence entry, `libvlc-all` dependency, and all LibVLC UI/docs/CI/test references. Old v9.0.0 backups containing `videoPlaybackEngine` still import cleanly via `ignoreUnknownKeys = true`.
+- **Simplified Single-Engine Controller & Decoder Routing:** Replaced the dual-engine adapter with `VideoPlayerController` and wired `SmartDecoderRouter.resolveDecoderMode` into `SharedVideoSessionManager` while keeping AUTO / HW / HW+ / SW decoder controls.
+- **Container Compatibility & Playback Error Screen:** Routed AVI, TS, M2TS, VOB, MPG, MPEG, and FLV directly to Media3 + NextLib (`SeekableLocalExtractorsFactory` + `HW_PLUS` default), added clear unsupported-format detection for WMV, ASF, and RMVB, and added `VideoPlaybackErrorOverlay` with reason, codec summary, "Try SW decoder", "Open in another app", and "File info".
+
+# Changelog — Pranav Player V9 (`9.0.0`)
+
+## v9.0.0 (versionCode 90) — Phases 1–5 Complete Upgrade
+- **Phase 1 (Bugs 3.1–3.10):** Fixed stale PiP player closures, MP3 ID3 `USLT` binary frame lyrics parsing, SD card mounted-volume history pruning (`MIGRATION_6_7`), Repeat Folder wrap-around, Experimental Features gating, Music Vault rollback, safe lyrics import, cross-device backup metadata remapping (`schemaVersion = 3`), VLC transient call focus loss, and main-thread `runBlocking` / PBKDF2 PIN hashing.
+- **Phase 2 (Safety & Release):** Added per-file AES-256-CTR Vault encryption protected by Android Keystore with seekable Media3 `EncryptedVaultDataSource`, legacy Vault migration, SAF export, and uninstall warning; removed `MANAGE_EXTERNAL_STORAGE` and replaced with SAF folder access; added Open-Source Licences screen; enforced strict release signing; added Gradle wrapper scripts.
+- **Phase 3 (Private Cinema Design System):** Implemented `#0B0E14` / `#141A24` / `#1D2533` / `#FFB547` palette, Light/AMOLED/Material You modes, 8 dp grid, 8/16/28 dp corners, 48 dp touch targets, `28/20/16/14/12 sp` typography with tabular digits & Manrope variable font hook, 350/200/400 ms motion tokens, purposeful 3D only, thermal/battery/paused shader shutoff, updated `baseline-prof.txt`, and `:benchmark` Macrobenchmark module.
+- **Phase 4 (Screens & Refactor):** Migrated to 4-item navigation (`Videos`, `Music`, `Playlists`, `More`) with adaptive `NavigationRail`, split monolithic video/music/player files, unified Media3/VLC behind `VideoPlaybackEngineController` with automatic VLC fallback, streamlined video HUD lifting subtitles above controls, added 6 per-gesture toggles + one-time guide, A–Z music fast scroller, swipe-up Lyrics/Queue & single Audio Tools sheet, and searchable 6-group Settings.
+- **Phase 5 (New Features):** Added SD/USB SAF folder browser & hidden-folders manager, per-series speed/audio/subtitle/aspect memory, subtitle style preview + tap-a-line sync + non-overlapping dual subtitles, gapless playback + real two-player equal-power crossfade, Smart Playlists (`Recently Added`, `Most Played`, `Never Played` with Room `MIGRATION_7_8`), Tag & Cover editor, ReplayGain volume levelling, Android Auto via `MediaLibraryService`, Kids Lock (4-corner clockwise tap / 3s hold), and Hindi + Marathi translations.
+
 # Changelog — Pranav Player V8 (`8.0.0`)
 
 ## v8.0.0 (versionCode 80) — Compile & CI Fixes, Privacy/Data Safety, Music & Video Audit Fixes

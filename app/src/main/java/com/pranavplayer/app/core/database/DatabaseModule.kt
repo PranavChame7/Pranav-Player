@@ -31,6 +31,27 @@ object DatabaseModule {
                 PranavDatabase.MIGRATION_4_5,
                 PranavDatabase.MIGRATION_4_6,
                 PranavDatabase.MIGRATION_5_6,
+                PranavDatabase.MIGRATION_6_7,
+                PranavDatabase.MIGRATION_1_7,
+                PranavDatabase.MIGRATION_2_7,
+                PranavDatabase.MIGRATION_3_7,
+                PranavDatabase.MIGRATION_4_7,
+                PranavDatabase.MIGRATION_5_7,
+                PranavDatabase.MIGRATION_7_8,
+                PranavDatabase.MIGRATION_1_8,
+                PranavDatabase.MIGRATION_2_8,
+                PranavDatabase.MIGRATION_3_8,
+                PranavDatabase.MIGRATION_4_8,
+                PranavDatabase.MIGRATION_5_8,
+                PranavDatabase.MIGRATION_6_8,
+                PranavDatabase.MIGRATION_8_9,
+                PranavDatabase.MIGRATION_1_9,
+                PranavDatabase.MIGRATION_2_9,
+                PranavDatabase.MIGRATION_3_9,
+                PranavDatabase.MIGRATION_4_9,
+                PranavDatabase.MIGRATION_5_9,
+                PranavDatabase.MIGRATION_6_9,
+                PranavDatabase.MIGRATION_7_9,
             )
             .build()
 
@@ -45,6 +66,7 @@ object DatabaseModule {
     @Provides fun provideCustomThumbnailDao(db: PranavDatabase): CustomThumbnailDao = db.customThumbnailDao()
     @Provides fun provideLongAudioResumeDao(db: PranavDatabase): LongAudioResumeDao = db.longAudioResumeDao()
     @Provides fun provideAudioTagOverrideDao(db: PranavDatabase): AudioTagOverrideDao = db.audioTagOverrideDao()
+    @Provides fun provideAudioPlayStatDao(db: PranavDatabase): AudioPlayStatDao = db.audioPlayStatDao()
 
     @Provides
     @Singleton

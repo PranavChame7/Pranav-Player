@@ -14,12 +14,13 @@ enum class VisualEffectsMode(val label: String, val subtitle: String) {
 }
 
 enum class AccentPreset(val label: String, val primaryArgb: Long, val secondaryArgb: Long) {
+    CINEMA_AMBER("Cinema Amber", 0xFFFFB547, 0xFFFFB547),
     AURORA_EMBER("Aurora Ember", 0xFFFF7A00, 0xFFFF3D71),
     ELECTRIC_CYAN("Electric Cyan", 0xFF00E5FF, 0xFF7C4DFF),
     ROYAL_GOLD("Royal Gold", 0xFFF5B041, 0xFFFF8C42),
     EMERALD_NEON("Emerald Neon", 0xFF10B981, 0xFF06B6D4),
-    PURE_PLATINUM("Pure Platinum", 0xFFF8FAFC, 0xFF94A3B8),
-    DYNAMIC("Wallpaper", 0xFFFF7A00, 0xFFFF3D71),
+    PURE_PLATINUM("Pure Platinum", 0xFFF2F4F8, 0xFF9BA5B7),
+    DYNAMIC("Material You", 0xFFFFB547, 0xFFFFB547),
 }
 
 enum class LaunchOrientationMode(val label: String, val description: String) {
@@ -36,9 +37,10 @@ enum class FftVisualizerMode(val label: String) {
 }
 
 enum class ThemeMode(val label: String) {
-    DEEP_OBSIDIAN("Midnight Glass"),
-    AMOLED_BLACK("AMOLED Black"),
-    DYNAMIC_DARK("Dynamic Color"),
+    DEEP_OBSIDIAN("Cinema Dark"),
+    AMOLED_BLACK("AMOLED"),
+    LIGHT("Light"),
+    DYNAMIC_DARK("Material You"),
 }
 
 enum class FolderViewMode(val label: String) {
@@ -83,19 +85,6 @@ enum class VideoFilter(val label: String) {
     MOVIES("Movies (>20m)"),
 }
 
-enum class VideoPlaybackEngine(val badge: String, val label: String, val description: String) {
-    MEDIA3_RUST(
-        "Media3",
-        "Media3 + Rust (Default)",
-        "Fast 30s/60s RAM cache, Rust 200% DSP, GPU Sharpness & Clarity, MX Zoom & Pop-Up Video",
-    ),
-    VLC_NATIVE(
-        "VLC C++",
-        "VLC Native C++ (libVLC 3.7)",
-        "Native C/C++ FFmpeg demuxer & decoder for instant seeking on heavy/unindexed MKV, AVI & TS",
-    ),
-}
-
 enum class DecoderMode(val badge: String, val label: String) {
     AUTO("AUTO", "Smart Auto (HW First)"),
     HW("HW", "Hardware (MediaCodec)"),
@@ -124,8 +113,20 @@ enum class ResumeBehavior(val label: String) {
     START_OVER("Start Over"),
 }
 
+enum class ReplayGainMode(val label: String) {
+    OFF("Off"),
+    TRACK("Track"),
+    ALBUM("Album"),
+}
+
 @Serializable @Immutable data class SortSpec(val field: VideoSortField = VideoSortField.DATE_ADDED, val direction: SortDirection = SortDirection.DESC)
-@Serializable @Immutable data class SeriesLanguagePref(val audioLang: String? = null, val subtitleLang: String? = null)
+@Serializable @Immutable data class SeriesLanguagePref(
+    val audioLang: String? = null,
+    val subtitleLang: String? = null,
+    val playbackSpeed: Float? = null,
+    val aspectRatioMode: String? = null,
+    val introEndMs: Long? = null,
+)
 
 @Serializable
 @Immutable
@@ -156,7 +157,7 @@ data class MusicQueueCheckpoint(
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DEEP_OBSIDIAN,
     val dynamicColor: Boolean = false,
-    val accentPreset: AccentPreset = AccentPreset.AURORA_EMBER,
+    val accentPreset: AccentPreset = AccentPreset.CINEMA_AMBER,
     val visualEffectsMode: VisualEffectsMode = VisualEffectsMode.BALANCED,
     val gyroParallaxEnabled: Boolean = false,
     val fillAroundCutout: Boolean = true,
@@ -192,10 +193,18 @@ data class UserPreferences(
     val smartRewindOnResume: Boolean = true,
     val exactFrameSeek: Boolean = false,
     val skipIntroSeconds: Int = 85,
-    val videoPlaybackEngine: VideoPlaybackEngine = VideoPlaybackEngine.MEDIA3_RUST,
     val defaultDecoderMode: DecoderMode = DecoderMode.AUTO,
     val defaultAspectRatio: AspectRatioMode = AspectRatioMode.FIT,
     val gestureSensitivity: Float = 1.0f,
+    val gestureBrightnessEnabled: Boolean = true,
+    val gestureVolumeEnabled: Boolean = true,
+    val gestureSeekEnabled: Boolean = true,
+    val gestureDoubleTapEnabled: Boolean = true,
+    val gestureHold2xEnabled: Boolean = true,
+    val gesturePinchZoomEnabled: Boolean = true,
+    val gestureSwipeDownPipEnabled: Boolean = true,
+    val gestureTwoFingerTapPlayPauseEnabled: Boolean = true,
+    val playerGestureGuideShown: Boolean = false,
     val doubleTapSeekSeconds: Int = 10,
     val longPressSpeed: Float = 2.0f,
     val autoEnterPip: Boolean = true,
@@ -219,6 +228,11 @@ data class UserPreferences(
     val junkAudioMinDurationSec: Int = 30,
     val musicCrossfadeSeconds: Int = 0,
     val musicAutoplaySimilar: Boolean = false,
+    val replayGainMode: ReplayGainMode = ReplayGainMode.TRACK,
+    val replayGainPreAmpDb: Float = 0f,
+    val subtitleFolderUris: List<String> = emptyList(),
+    val lyricsFolderUris: List<String> = emptyList(),
+    val externalStorageFolderUris: List<String> = emptyList(),
 ) {
     val hasVaultPin: Boolean get() = vaultPinHash.isNotBlank() && vaultPinSalt.isNotBlank()
     fun sortForFolder(folderPath: String): SortSpec = perFolderSortOverrides[folderPath] ?: videoSort

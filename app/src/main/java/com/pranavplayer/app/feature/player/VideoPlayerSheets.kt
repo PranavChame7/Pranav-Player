@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -38,10 +39,15 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
@@ -79,21 +85,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import com.pranavplayer.app.R
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pranavplayer.app.core.database.BookmarkEntity
 import com.pranavplayer.app.core.datastore.SubtitleAppearance
 import com.pranavplayer.app.core.media.ChapterMarker
 import com.pranavplayer.app.core.media.FormatUtils
+import com.pranavplayer.app.core.ui.motion.PranavMotion
 import com.pranavplayer.app.core.ui.theme.LocalPranavColors
+import com.pranavplayer.app.core.ui.theme.LocalPranavTokens
+import com.pranavplayer.app.core.ui.theme.PranavShapes
 import com.pranavplayer.app.core.ui.theme.TabularLabelSmall
 import com.pranavplayer.core.nativebridge.DownmixMode
 import com.pranavplayer.core.nativebridge.DspSettings
 import com.pranavplayer.core.nativebridge.EqPreset
+import com.pranavplayer.core.nativebridge.SubtitleCue
 
 enum class ActivePlayerSheet {
     NONE, DECODER, AUDIO_AND_SUBS, DSP_EQ, SPEED, TOOLS, CHAPTERS_BOOKMARKS, COLOR_FILTERS, SLEEP_TIMER,
@@ -119,9 +134,10 @@ fun AdaptivePlayerSheet(
         var entered by remember { mutableStateOf(false) }
         var dismissDragX by remember { mutableFloatStateOf(0f) }
         LaunchedEffect(Unit) { entered = true }
+        val tokens = LocalPranavTokens.current
         AnimatedVisibility(
             visible = entered,
-            enter = fadeIn() + slideInHorizontally(spring(dampingRatio = 0.88f, stiffness = 460f)) { it / 2 },
+            enter = fadeIn() + slideInHorizontally(PranavMotion.spatialDefault()) { it / 2 },
         ) {
             Surface(
                 modifier = Modifier
@@ -135,9 +151,9 @@ fun AdaptivePlayerSheet(
                             onHorizontalDrag = { _, dx -> dismissDragX = (dismissDragX + dx).coerceAtLeast(0f) },
                         )
                     },
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0xE6111318),
-                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                shape = PranavShapes.SideSheet,
+                color = tokens.overlayGlassFill.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, tokens.overlayGlassBorder),
                 shadowElevation = 10.dp,
             ) {
                 Column(
@@ -146,14 +162,14 @@ fun AdaptivePlayerSheet(
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Close, "Close") }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.action_close)) }
                     }
                     content()
                 }
             }
         }
     } else {
-        ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        ModalBottomSheet(onDismissRequest = onDismiss, shape = PranavShapes.Sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -175,6 +191,7 @@ fun AudioAndSubtitlesSheetContent(
     secondaryExternal: ExternalSubtitleTrack?,
     audioDelayMs: Long,
     subtitleDelayMs: Long,
+    currentPositionMs: Long = 0L,
     isBluetoothConnected: Boolean,
     autoBtDelayEnabled: Boolean,
     savedBtDelayMs: Long,
@@ -185,13 +202,19 @@ fun AudioAndSubtitlesSheetContent(
     onSaveBtPreset: (Long) -> Unit,
     onOpenDspEq: () -> Unit,
     onSelectEmbeddedSub: (EmbeddedTrackOption?) -> Unit,
+    grantedSubtitleFolderCount: Int = 0,
+    allFilesAccessGranted: Boolean = false,
+    onOpenAllFilesAccess: () -> Unit = {},
+    onGrantSubtitleFolder: () -> Unit = {},
     onAutoMatchLocalSubs: () -> Unit,
     onPickPrimaryExternal: () -> Unit,
     onPickSecondaryExternal: () -> Unit,
     onClearExternal: (Boolean) -> Unit,
     onSubtitleDelayChange: (Long) -> Unit,
+    onTapSyncCue: (SubtitleCue) -> Unit = {},
     onApplySubtitleFps: (Double, Double) -> Unit,
     onUpdateAppearance: (SubtitleAppearance) -> Unit,
+    onOpenOnScreenSubAdjust: () -> Unit = {},
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var dualSubsEnabled by remember(secondaryExternal) { mutableStateOf(secondaryExternal != null) }
@@ -251,6 +274,29 @@ fun AudioAndSubtitlesSheetContent(
                 Text("Pick File", maxLines = 1)
             }
         }
+        if (AllFilesAccessHelper.isSupported() && !allFilesAccessGranted) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.all_files_access_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.all_files_access_subtitle), style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = onOpenAllFilesAccess, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
+                        Text(stringResource(R.string.all_files_access_action))
+                    }
+                }
+            }
+        }
+        OutlinedButton(onClick = onGrantSubtitleFolder, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Text(
+                if (grantedSubtitleFolderCount == 0) stringResource(R.string.subtitles_grant_subfolder)
+                else "Add Subtitles Subfolder ($grantedSubtitleFolderCount granted)",
+                maxLines = 1,
+            )
+        }
         primaryExternal?.let { ext ->
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -273,7 +319,31 @@ fun AudioAndSubtitlesSheetContent(
             Switch(checked = dualSubsEnabled, onCheckedChange = { enabled -> dualSubsEnabled = enabled; if (enabled) onPickSecondaryExternal() else onClearExternal(true) })
         }
         Text("Subtitle Sync", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        InlineDelayStepper(subtitleDelayMs, { delta -> onSubtitleDelayChange((subtitleDelayMs + delta).coerceIn(-10_000L, 10_000L)) }, { onSubtitleDelayChange(0L) })
+        InlineDelayStepper(subtitleDelayMs, { delta -> onSubtitleDelayChange((subtitleDelayMs + delta).coerceIn(SubtitleSyncMath.MIN_DELAY_MS, SubtitleSyncMath.MAX_DELAY_MS)) }, { onSubtitleDelayChange(0L) })
+        primaryExternal?.cues?.takeIf { it.isNotEmpty() }?.let { allCues ->
+            val nearby = remember(allCues, currentPositionMs) {
+                val center = allCues.indexOfFirst { it.endMs >= currentPositionMs }.let { if (it < 0) allCues.lastIndex else it }
+                val start = (center - 2).coerceAtLeast(0)
+                val end = (center + 4).coerceAtMost(allCues.lastIndex)
+                allCues.subList(start, end + 1)
+            }
+            Text(stringResource(R.string.subtitle_tap_sync), style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                nearby.forEach { cue ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clip(PranavShapes.Thumbnail).clickable { onTapSyncCue(cue) },
+                        shape = PranavShapes.Thumbnail,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(FormatUtils.formatDuration(cue.startMs), style = TabularLabelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(cue.text.replace('\n', ' '), style = MaterialTheme.typography.bodySmall, maxLines = 2, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = false, onClick = { onApplySubtitleFps(23.976, 25.0) }, label = { Text("23.976 → 25") })
             FilterChip(selected = false, onClick = { onApplySubtitleFps(25.0, 23.976) }, label = { Text("25 → 23.976") })
@@ -299,12 +369,17 @@ fun AudioAndSubtitlesSheetContent(
                 )
             }
         }
+        OutlinedButton(onClick = onOpenOnScreenSubAdjust, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+            Icon(Icons.Rounded.Tune, null, Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Drag to Move & Pinch to Resize on Screen")
+        }
         Text("Font Size: ${appearance.fontSizeSp.toInt()} sp", style = TabularLabelSmall)
-        Slider(value = appearance.fontSizeSp, onValueChange = { onUpdateAppearance(appearance.copy(fontSizeSp = it)) }, valueRange = 14f..32f)
+        Slider(value = appearance.fontSizeSp, onValueChange = { onUpdateAppearance(appearance.copy(fontSizeSp = it)) }, valueRange = SubtitleGestureMath.MIN_FONT_SP..SubtitleGestureMath.MAX_FONT_SP)
         Text("Pill Backing Opacity: ${(appearance.backgroundAlpha * 100).toInt()}%", style = TabularLabelSmall)
         Slider(value = appearance.backgroundAlpha, onValueChange = { onUpdateAppearance(appearance.copy(backgroundAlpha = it)) }, valueRange = 0f..0.95f)
         Text("Vertical Position: ${appearance.bottomMarginPercent.toInt()}%", style = TabularLabelSmall)
-        Slider(value = appearance.bottomMarginPercent, onValueChange = { onUpdateAppearance(appearance.copy(bottomMarginPercent = it)) }, valueRange = 2f..24f)
+        Slider(value = appearance.bottomMarginPercent, onValueChange = { onUpdateAppearance(appearance.copy(bottomMarginPercent = it)) }, valueRange = SubtitleGestureMath.MIN_BOTTOM_MARGIN_PCT..SubtitleGestureMath.MAX_BOTTOM_MARGIN_PCT)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = appearance.textColorArgb == 0xFFFFFFFF, onClick = { onUpdateAppearance(appearance.copy(textColorArgb = 0xFFFFFFFF)) }, label = { Text("White") })
             FilterChip(selected = appearance.textColorArgb == 0xFFFDE047, onClick = { onUpdateAppearance(appearance.copy(textColorArgb = 0xFFFDE047)) }, label = { Text("Yellow") })
@@ -353,6 +428,35 @@ private fun InlineDelayStepper(delayMs: Long, onStep: (Long) -> Unit, onReset: (
 @Composable
 fun DspEqSheetContent(dsp: DspSettings, activePreset: EqPreset, onUpdateDsp: (DspSettings, EqPreset) -> Unit) {
     val freqLabels = listOf("31", "62", "125", "250", "500", "1K", "2K", "4K", "8K", "16K")
+    val clearVoiceOn = dsp.isClearVoiceActive
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = PranavShapes.Card,
+        color = if (clearVoiceOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, if (clearVoiceOn) MaterialTheme.colorScheme.primary else LocalPranavColors.current.hairlineBorder),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Rounded.RecordVoiceOver, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Clear Voice", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Lifts dialogue and softens loud effects", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(
+                checked = clearVoiceOn,
+                onCheckedChange = { enable ->
+                    if (enable) {
+                        onUpdateDsp(dsp.withPreset(EqPreset.CLEAR_VOICE), EqPreset.CLEAR_VOICE)
+                    } else {
+                        onUpdateDsp(dsp.copy(eqBandsDb = EqPreset.FLAT.bandsDb, nightMode = false), EqPreset.FLAT)
+                    }
+                },
+            )
+        }
+    }
     Text("Software Volume Boost: ${dsp.boostPercent}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     Slider(value = dsp.boostPercent.toFloat(), onValueChange = { onUpdateDsp(dsp.copy(boostPercent = it.toInt()), activePreset) }, valueRange = 100f..200f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -371,7 +475,11 @@ fun DspEqSheetContent(dsp: DspSettings, activePreset: EqPreset, onUpdateDsp: (Ds
     Text("10-Band Parametric EQ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         EqPreset.entries.forEach { preset ->
-            FilterChip(selected = activePreset == preset, onClick = { onUpdateDsp(dsp.copy(eqBandsDb = if (preset == EqPreset.CUSTOM) dsp.eqBandsDb else preset.bandsDb), preset) }, label = { Text(preset.label) })
+            FilterChip(
+                selected = activePreset == preset,
+                onClick = { onUpdateDsp(dsp.withPreset(preset), preset) },
+                label = { Text(preset.label) },
+            )
         }
     }
     dsp.eqBandsDb.forEachIndexed { idx, gain ->
@@ -383,42 +491,183 @@ fun DspEqSheetContent(dsp: DspSettings, activePreset: EqPreset, onUpdateDsp: (Ds
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Canonical 4 groups for the Phase 4 Player More menu icon tiles. */
+enum class PlayerMoreGroup(val title: String) {
+    PICTURE("Picture"),
+    SOUND("Sound"),
+    PLAYBACK("Playback"),
+    TOOLS("Tools"),
+}
+
+private data class MoreTileSpec(
+    val icon: ImageVector,
+    val label: String,
+    val active: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun MoreTileGroup(title: String, tiles: List<MoreTileSpec>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        tiles.chunked(3).forEach { rowTiles ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowTiles.forEach { tile ->
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 72.dp)
+                            .clip(PranavShapes.Card)
+                            .clickable(onClick = tile.onClick),
+                        shape = PranavShapes.Card,
+                        color = if (tile.active) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (tile.active) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else LocalPranavColors.current.hairlineBorder,
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                        ) {
+                            Icon(
+                                imageVector = tile.icon,
+                                contentDescription = tile.label,
+                                tint = if (tile.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = tile.label,
+                                style = TabularLabelSmall,
+                                color = if (tile.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                repeat(3 - rowTiles.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/**
+ * Phase 4 More Menu: Icon tiles cleanly grouped into Picture, Sound, Playback, and Tools.
+ */
 @Composable
 fun ProToolsSheetContent(
     abLoopA: Long?, abLoopB: Long?, repeatMode: Int, ultraDimAlpha: Float, mirrorFlip: Boolean, videoRotationDeg: Int, statsVisible: Boolean,
+    decoderBadge: String = "AUTO",
+    canOpenPopup: Boolean = true,
+    showExperimentalTools: Boolean = false,
+    onOpenDecoder: () -> Unit = {},
+    onLaunchPopup: () -> Unit = {},
+    isClearVoiceActive: Boolean = false,
+    canMarkIntroEnd: Boolean = false,
+    hasRememberedIntroEnd: Boolean = false,
+    onToggleClearVoice: () -> Unit = {},
+    onMarkIntroEnd: () -> Unit = {},
+    onClearIntroEnd: () -> Unit = {},
+    onOpenAudioTracks: () -> Unit = {},
+    onOpenDspEq: () -> Unit = {},
+    onEnableKidsLock: () -> Unit = {},
     onSetLoopA: () -> Unit, onSetLoopB: () -> Unit, onClearAbLoop: () -> Unit, onCycleRepeat: () -> Unit,
     onFrameStep: () -> Unit, onScreenshot: () -> Unit, onSetFrameAsThumbnail: () -> Unit, onRotate90: () -> Unit,
     onToggleMirror: () -> Unit, onUltraDimChange: (Float) -> Unit, onToggleStats: () -> Unit,
     onOpenColorFilters: () -> Unit, onOpenChapters: () -> Unit, onOpenSleepTimer: () -> Unit, onPlayAsAudio: () -> Unit,
 ) {
-    Text("A-B Loop", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onSetLoopA, modifier = Modifier.weight(1f)) { Text(abLoopA?.let { "A: ${FormatUtils.formatDuration(it)}" } ?: "Set A") }
-        OutlinedButton(onClick = onSetLoopB, modifier = Modifier.weight(1f)) { Text(abLoopB?.let { "B: ${FormatUtils.formatDuration(it)}" } ?: "Set B") }
-        if (abLoopA != null || abLoopB != null) TextButton(onClick = onClearAbLoop) { Text("Clear") }
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = false, onClick = onScreenshot, leadingIcon = { Icon(Icons.Rounded.CameraAlt, null, Modifier.size(16.dp)) }, label = { Text("Screenshot") })
-        FilterChip(selected = false, onClick = onSetFrameAsThumbnail, leadingIcon = { Icon(Icons.Rounded.CameraAlt, null, Modifier.size(16.dp)) }, label = { Text("Set Cover Frame") })
-        FilterChip(selected = false, onClick = onFrameStep, leadingIcon = { Icon(Icons.Rounded.SkipNext, null, Modifier.size(16.dp)) }, label = { Text("Frame Step") })
-        FilterChip(selected = videoRotationDeg != 0, onClick = onRotate90, leadingIcon = { Icon(Icons.Rounded.ScreenRotation, null, Modifier.size(16.dp)) }, label = { Text("Rotate ${videoRotationDeg}°") })
-        FilterChip(selected = mirrorFlip, onClick = onToggleMirror, leadingIcon = { Icon(Icons.Rounded.Flip, null, Modifier.size(16.dp)) }, label = { Text("Mirror") })
-        FilterChip(selected = repeatMode != 0, onClick = onCycleRepeat, leadingIcon = { Icon(Icons.Rounded.RepeatOne, null, Modifier.size(16.dp)) }, label = { Text(when (repeatMode) { 1 -> "Repeat One"; 2 -> "Repeat Folder"; else -> "Repeat Off" }) })
-        FilterChip(selected = false, onClick = onOpenColorFilters, leadingIcon = { Icon(Icons.Rounded.ColorLens, null, Modifier.size(16.dp)) }, label = { Text("Sharpness & Picture") })
-        FilterChip(selected = false, onClick = onOpenChapters, leadingIcon = { Icon(Icons.Rounded.List, null, Modifier.size(16.dp)) }, label = { Text("Chapters & Bookmarks") })
-        FilterChip(selected = false, onClick = onOpenSleepTimer, leadingIcon = { Icon(Icons.Rounded.Timer, null, Modifier.size(16.dp)) }, label = { Text("Sleep Timer") })
-        FilterChip(selected = false, onClick = onPlayAsAudio, leadingIcon = { Icon(Icons.Rounded.Headphones, null, Modifier.size(16.dp)) }, label = { Text("Play as Audio") })
-        FilterChip(selected = statsVisible, onClick = onToggleStats, leadingIcon = { Icon(Icons.Rounded.Info, null, Modifier.size(16.dp)) }, label = { Text("Stats for Nerds") })
-    }
-    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
-    Text("Ultra-Dim Dark Room: ${(ultraDimAlpha * 100).toInt()}%", style = TabularLabelSmall)
+    MoreTileGroup(
+        title = PlayerMoreGroup.PICTURE.title,
+        tiles = listOf(
+            MoreTileSpec(Icons.Rounded.ColorLens, "Enhance", onClick = onOpenColorFilters),
+            MoreTileSpec(Icons.Rounded.ScreenRotation, "Rotate ${videoRotationDeg}°", active = videoRotationDeg != 0, onClick = onRotate90),
+            MoreTileSpec(Icons.Rounded.Flip, "Mirror", active = mirrorFlip, onClick = onToggleMirror),
+            MoreTileSpec(Icons.Rounded.CameraAlt, "Screenshot", onClick = onScreenshot),
+            MoreTileSpec(Icons.Rounded.CameraAlt, "Set Cover", onClick = onSetFrameAsThumbnail),
+        ),
+    )
+    Text("Ultra-Dim: ${(ultraDimAlpha * 100).toInt()}%", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Slider(value = ultraDimAlpha, onValueChange = onUltraDimChange, valueRange = 0f..0.75f)
+
+    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+    MoreTileGroup(
+        title = PlayerMoreGroup.SOUND.title,
+        tiles = listOf(
+            MoreTileSpec(Icons.Rounded.RecordVoiceOver, "Clear Voice", active = isClearVoiceActive, onClick = onToggleClearVoice),
+            MoreTileSpec(Icons.Rounded.GraphicEq, "Audio & Delay", onClick = onOpenAudioTracks),
+            MoreTileSpec(Icons.Rounded.AutoAwesome, "EQ & Boost", onClick = onOpenDspEq),
+            MoreTileSpec(Icons.Rounded.Headphones, "Play as Audio", onClick = onPlayAsAudio),
+        ),
+    )
+
+    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+    MoreTileGroup(
+        title = PlayerMoreGroup.PLAYBACK.title,
+        tiles = listOf(
+            MoreTileSpec(
+                Icons.Rounded.RepeatOne,
+                when (repeatMode) { 1 -> "Repeat One"; 2 -> "Repeat All"; else -> "Repeat Off" },
+                active = repeatMode != 0,
+                onClick = onCycleRepeat,
+            ),
+            MoreTileSpec(Icons.Rounded.Memory, "Decoder ($decoderBadge)", onClick = onOpenDecoder),
+            MoreTileSpec(Icons.Rounded.List, "Chapters", onClick = onOpenChapters),
+            MoreTileSpec(Icons.Rounded.SkipNext, "Frame Step", onClick = onFrameStep),
+            MoreTileSpec(Icons.Rounded.Add, abLoopA?.let { "A: ${FormatUtils.formatDuration(it)}" } ?: "Loop A", active = abLoopA != null, onClick = onSetLoopA),
+            MoreTileSpec(Icons.Rounded.Add, abLoopB?.let { "B: ${FormatUtils.formatDuration(it)}" } ?: "Loop B", active = abLoopB != null, onClick = onSetLoopB),
+        ) + buildList {
+            if (canMarkIntroEnd) {
+                add(MoreTileSpec(Icons.Rounded.FastForward, if (hasRememberedIntroEnd) "Update Intro" else "Mark Intro End", active = hasRememberedIntroEnd, onClick = onMarkIntroEnd))
+            }
+            if (hasRememberedIntroEnd) {
+                add(MoreTileSpec(Icons.Rounded.Close, "Reset Intro", onClick = onClearIntroEnd))
+            }
+        },
+    )
+    if (abLoopA != null || abLoopB != null) {
+        TextButton(onClick = onClearAbLoop) { Text("Clear A-B Loop") }
+    }
+
+    HorizontalDivider(color = LocalPranavColors.current.hairlineBorder)
+    MoreTileGroup(
+        title = PlayerMoreGroup.TOOLS.title,
+        tiles = buildList {
+            if (canOpenPopup) add(MoreTileSpec(Icons.Rounded.PictureInPictureAlt, "Pop-Up", onClick = onLaunchPopup))
+            add(MoreTileSpec(Icons.Rounded.Timer, "Sleep Timer", onClick = onOpenSleepTimer))
+            add(MoreTileSpec(Icons.Rounded.ChildCare, stringResource(R.string.feature_kids_lock), onClick = onEnableKidsLock))
+            if (showExperimentalTools) {
+                add(MoreTileSpec(Icons.Rounded.Info, "Stats", active = statsVisible, onClick = onToggleStats))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColorFiltersSheetContent(state: ColorFilterState, onChange: (ColorFilterState) -> Unit) {
+fun ColorFiltersSheetContent(
+    state: ColorFilterState,
+    isHdrVideo: Boolean = false,
+    onChange: (ColorFilterState) -> Unit,
+) {
+    if (isHdrVideo) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, LocalPranavColors.current.hairlineBorder),
+        ) {
+            Text(
+                text = stringResource(R.string.picture_enhance_hdr_disabled),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(14.dp),
+            )
+        }
+        return
+    }
     Text("Real-Time GPU Cinema Enhancer (0% GPU when Original)", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("Quick Cinema Presets", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

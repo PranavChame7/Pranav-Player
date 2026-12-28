@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">प्रणव प्लेयर</string>
+    <string name="qs_tile_label">प्रणव संगीत</string>
+    <string name="widget_compact_label">प्रणव प्लेयर कॉम्पॅक्ट (4×1)</string>
+    <string name="widget_deck_label">प्रणव प्लेयर डेक (4×2)</string>
+    <string name="shortcut_resume_video">शेवटचा व्हिडिओ पुन्हा सुरू करा</string>
+    <string name="shortcut_toggle_music">संगीत सुरू / थांबवा</string>
+    <string name="shortcut_watch_log">इतिहास</string>
+    <string name="shortcut_studio">ऑफलाइन स्टुडिओ</string>
+
+    <!-- Navigation & Main Tabs -->
+    <string name="nav_videos">व्हिडिओ</string>
+    <string name="nav_music">संगीत</string>
+    <string name="nav_playlists">प्लेलिस्ट</string>
+    <string name="nav_more">अधिक</string>
+    <string name="tab_folders">फोल्डर</string>
+    <string name="tab_all_videos">सर्व व्हिडिओ</string>
+    <string name="tab_songs">गाणी</string>
+    <string name="tab_albums">अल्बम</string>
+    <string name="tab_artists">कलाकार</string>
+
+    <!-- Private Cinema Design System & Common Labels -->
+    <string name="theme_section_title">प्रायव्हेट सिनेमा थीम आणि गती</string>
+    <string name="theme_palette_label">थीम पॅलेट</string>
+    <string name="theme_accent_label">निवड आणि प्रगती रंग</string>
+    <string name="theme_preview_title">प्रायव्हेट सिनेमा</string>
+    <string name="theme_preview_subtitle">%1$s · शांत पार्श्वभूमी, उठावदार कव्हर</string>
+    <string name="continue_watching_title">पुढे पाहा</string>
+    <string name="in_progress_count">%1$d सुरू असलेले</string>
+    <string name="featured_albums_title">खास अल्बम</string>
+    <string name="action_back">मागे</string>
+    <string name="action_close">बंद करा</string>
+    <string name="action_play">चालवा</string>
+    <string name="action_pause">थांबवा</string>
+    <string name="action_next">पुढील</string>
+    <string name="action_previous">मागील</string>
+    <string name="action_flip_lyrics">गीताचे बोल पाहण्यासाठी पलटा</string>
+    <string name="action_flip_artwork">कव्हर पाहण्यासाठी पलटा</string>
+
+    <!-- Lyrics & Subtitles -->
+    <string name="lyrics_empty_title">सिंक केलेले बोल सापडले नाहीत</string>
+    <string name="lyrics_empty_subtitle">स्वयंचलित .lrc बोलांसाठी फोल्डर परवानगी द्या किंवा फाइल निवडा.</string>
+    <string name="lyrics_grant_folder">फोल्डर निवडा</string>
+    <string name="lyrics_load_file">.lrc लोड करा</string>
+    <string name="subtitle_style_preview">सबटायटल शैली पूर्वावलोकन</string>
+    <string name="subtitle_tap_sync">ओळ टॅप करून सिंक करा</string>
+
+    <!-- Settings Groups -->
+    <string name="settings_title">सेटिंग्ज</string>
+    <string name="settings_search_hint">सेटिंग्ज शोधा…</string>
+    <string name="settings_group_appearance">देखावा</string>
+    <string name="settings_group_playback">प्लेबॅक</string>
+    <string name="settings_group_subtitles">सबटायटल</string>
+    <string name="settings_group_audio">ऑडिओ</string>
+    <string name="settings_group_privacy">गोपनीयता</string>
+    <string name="settings_group_advanced">प्रगत</string>
+
+    <!-- Phase 5 Features -->
+    <string name="feature_sd_usb_title">एसडी कार्ड, यूएसबी आणि लपवलेले फोल्डर</string>
+    <string name="feature_smart_playlists">स्मार्ट प्लेलिस्ट</string>
+    <string name="smart_recently_added">नुकतेच जोडलेले</string>
+    <string name="smart_most_played">सर्वाधिक ऐकलेले / पाहिलेले</string>
+    <string name="smart_never_played">कधीही न पाहिलेले</string>
+    <string name="feature_tag_editor">टॅग आणि कव्हर संपादित करा</string>
+    <string name="feature_replay_gain">रीप्लेगेन आवाज समतोल</string>
+    <string name="feature_crossfade">दोन-प्लेयर क्रॉसफेड</string>
+    <string name="feature_kids_lock">किड्स लॉक</string>
+    <string name="kids_lock_hint">अनलॉक करण्यासाठी चारही कोपरे घड्याळाच्या दिशेने टॅप करा किंवा 3 सेकंद धरून ठेवा</string>
+    <string name="vault_title">लपवलेला व्हॉल्ट</string>
+    <string name="vault_uninstall_warning">प्रणव प्लेयर अनइन्स्टॉल केल्यास किंवा अ‍ॅप डेटा क्लिअर केल्यास सर्व व्हॉल्ट फाइल्स कायमच्या हटवल्या जातील. आधी प्रत एक्सपोर्ट करा.</string>
+    <string name="licences_title">ओपन-सोर्स परवाने</string>
+    <!-- v9.5.0 Combined Localized UI, Permissions, Player & Vault Strings -->
+    <string name="action_cancel">रद्द करा</string>
+    <string name="action_replay">पुन्हा चालवा</string>
+    <string name="action_resume">पुढे सुरू करा</string>
+    <string name="action_start_over">सुरुवातीपासून चालवा</string>
+    <string name="action_delete">हटवा</string>
+    <string name="action_rename">नाव बदला</string>
+    <string name="action_share">शेअर करा</string>
+    <string name="action_ok">ठीक आहे</string>
+    <string name="action_allow_all_videos">सर्व व्हिडिओना परवानगी द्या</string>
+    <string name="partial_video_access_banner">फक्त निवडलेले व्हिडिओ दिसत आहेत. सर्व फोल्डर पाहण्यासाठी सर्व व्हिडिओना परवानगी द्या.</string>
+    <string name="all_files_access_title">सर्व फायलींचा प्रवेश (ऐच्छिक)</string>
+    <string name="all_files_access_subtitle">डीफॉल्टनुसार बंद. Android 11+ वर Chrome मधून Download किंवा Subs/ मध्ये डाउनलोड केलेले .srt/.ass सबटायटल आपोआप लोड करण्यासाठी आवश्यक.</string>
+    <string name="all_files_access_action">सर्व फायलींचा प्रवेश उघडा</string>
+    <string name="subtitles_grant_subfolder">सबटायटल सबफोल्डर निवडा</string>
+    <string name="picture_enhance_hdr_disabled">HDR रंग गुणवत्ता जपण्यासाठी HDR व्हिडिओंवर पिक्चर एन्हांस बंद ठेवले आहे.</string>
+    <string name="player_resume_prompt">%1$s पासून पुढे सुरू करायचे का?</string>
+    <string name="player_finished_title">व्हिडिओ संपला</string>
+    <string name="vault_moving_title">व्हॉल्टमध्ये हलवत आहोत…</string>
+    <string name="more_favorites">आवडते</string>
+    <string name="more_gesture_guide">जेस्चर मार्गदर्शिका</string>
+    <string name="more_background_help">बॅकग्राउंड प्लेबॅक मदत</string>
+    <string name="more_diagnostics">डायग्नोस्टिक्स आणि स्व-तपासणी</string>
+    <string name="empty_no_videos_title">कोणतेही व्हिडिओ सापडले नाहीत</string>
+    <string name="empty_no_folders_title">कोणतेही व्हिडिओ फोल्डर सापडले नाहीत</string>
+    <string name="permission_videos_title">तुमच्या व्हिडिओंचा प्रवेश</string>
+    <string name="permission_music_title">तुमच्या संगीताचा प्रवेश</string>
+    <string name="permission_allow_media">मीडिया परवानगी द्या</string>
+</resources>

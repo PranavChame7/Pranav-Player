@@ -142,7 +142,7 @@ private fun CompactWidgetContent(snap: WidgetPlaybackSnapshot) {
     Row(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(ColorProvider(Color(0xFF0E121B)))
+            .background(ColorProvider(Color(0xFF141A24)))
             .cornerRadius(20.dp)
             .clickable(actionStartActivity<MainActivity>())
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -152,23 +152,23 @@ private fun CompactWidgetContent(snap: WidgetPlaybackSnapshot) {
             Text(
                 text = snap.title,
                 maxLines = 1,
-                style = TextStyle(color = ColorProvider(Color(0xFFF8FAFC)), fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = ColorProvider(Color(0xFFF2F4F8)), fontSize = 14.sp, fontWeight = FontWeight.Bold),
             )
             Text(
                 text = snap.artist,
                 maxLines = 1,
-                style = TextStyle(color = ColorProvider(Color(0xFF94A3B8)), fontSize = 12.sp),
+                style = TextStyle(color = ColorProvider(Color(0xFF9BA5B7)), fontSize = 12.sp),
             )
         }
         Spacer(GlanceModifier.width(8.dp))
         Text(
             text = if (snap.isPlaying) "Pause" else "Play",
             modifier = GlanceModifier
-                .background(ColorProvider(Color(0xFFFF7A00)))
+                .background(ColorProvider(Color(0xFFFFB547)))
                 .cornerRadius(12.dp)
                 .clickable(actionRunCallback<TogglePlayPauseAction>())
                 .padding(horizontal = 12.dp, vertical = 6.dp),
-            style = TextStyle(color = ColorProvider(Color(0xFF120800)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = ColorProvider(Color(0xFF1A1100)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
         )
     }
 }
@@ -178,7 +178,7 @@ private fun DeckWidgetContent(snap: WidgetPlaybackSnapshot) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(ColorProvider(Color(0xFF0E121B)))
+            .background(ColorProvider(Color(0xFF141A24)))
             .cornerRadius(22.dp)
             .clickable(actionStartActivity<MainActivity>())
             .padding(14.dp),
@@ -186,18 +186,18 @@ private fun DeckWidgetContent(snap: WidgetPlaybackSnapshot) {
     ) {
         Text(
             text = "PRANAV PLAYER · OFFLINE",
-            style = TextStyle(color = ColorProvider(Color(0xFFFF7A00)), fontSize = 10.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = ColorProvider(Color(0xFFFFB547)), fontSize = 10.sp, fontWeight = FontWeight.Bold),
         )
         Spacer(GlanceModifier.height(4.dp))
         Text(
             text = snap.title,
             maxLines = 1,
-            style = TextStyle(color = ColorProvider(Color(0xFFF8FAFC)), fontSize = 16.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(color = ColorProvider(Color(0xFFF2F4F8)), fontSize = 16.sp, fontWeight = FontWeight.Bold),
         )
         Text(
             text = snap.artist,
             maxLines = 1,
-            style = TextStyle(color = ColorProvider(Color(0xFF94A3B8)), fontSize = 12.sp),
+            style = TextStyle(color = ColorProvider(Color(0xFF9BA5B7)), fontSize = 12.sp),
         )
         Spacer(GlanceModifier.height(10.dp))
         Row(
@@ -207,31 +207,31 @@ private fun DeckWidgetContent(snap: WidgetPlaybackSnapshot) {
             Text(
                 text = "Prev",
                 modifier = GlanceModifier
-                    .background(ColorProvider(Color(0xFF1E293B)))
+                    .background(ColorProvider(Color(0xFF1D2533)))
                     .cornerRadius(12.dp)
                     .clickable(actionRunCallback<PrevTrackAction>())
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                style = TextStyle(color = ColorProvider(Color(0xFFF8FAFC)), fontSize = 12.sp),
+                style = TextStyle(color = ColorProvider(Color(0xFFF2F4F8)), fontSize = 12.sp),
             )
             Spacer(GlanceModifier.width(8.dp))
             Text(
                 text = if (snap.isPlaying) "Pause" else "Play",
                 modifier = GlanceModifier
-                    .background(ColorProvider(Color(0xFFFF7A00)))
+                    .background(ColorProvider(Color(0xFFFFB547)))
                     .cornerRadius(12.dp)
                     .clickable(actionRunCallback<TogglePlayPauseAction>())
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                style = TextStyle(color = ColorProvider(Color(0xFF120800)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = ColorProvider(Color(0xFF1A1100)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
             )
             Spacer(GlanceModifier.width(8.dp))
             Text(
                 text = "Next",
                 modifier = GlanceModifier
-                    .background(ColorProvider(Color(0xFF1E293B)))
+                    .background(ColorProvider(Color(0xFF1D2533)))
                     .cornerRadius(12.dp)
                     .clickable(actionRunCallback<NextTrackAction>())
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                style = TextStyle(color = ColorProvider(Color(0xFFF8FAFC)), fontSize = 12.sp),
+                style = TextStyle(color = ColorProvider(Color(0xFFF2F4F8)), fontSize = 12.sp),
             )
         }
     }

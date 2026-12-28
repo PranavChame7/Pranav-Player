@@ -16,6 +16,7 @@ data class VideoPlaybackStateEntity(
     val episode: Int? = null,
     val year: Int? = null,
     val folderPath: String,
+    val volumeName: String = "",
     val durationMs: Long,
     val positionMs: Long = 0L,
     val lastPlayedAt: Long = 0L,
@@ -34,6 +35,8 @@ data class VideoPlaybackStateEntity(
     val externalSubtitleUri: String? = null,
     val playbackSpeed: Float = 1.0f,
     val zoomScale: Float = 1.0f,
+    val playCount: Int = 0,
+    val customTitle: String? = null,
 )
 
 @Entity(tableName = "watch_log")
@@ -171,4 +174,12 @@ data class AudioTagOverrideEntity(
     val genre: String? = null,
     val customCoverPath: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** Per-track music play count & last-played timestamp powering Smart Playlists (Phase 5). */
+@Entity(tableName = "audio_play_stats")
+data class AudioPlayStatEntity(
+    @PrimaryKey val mediaKey: String,
+    val playCount: Int = 0,
+    val lastPlayedAt: Long = 0L,
 )
