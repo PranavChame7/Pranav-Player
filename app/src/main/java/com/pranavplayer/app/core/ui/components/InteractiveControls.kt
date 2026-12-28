@@ -540,6 +540,7 @@ fun GlowingVideoSeekbar(
     val trackThickness by animateDpAsState(if (isDragging) 7.dp else 4.dp, PranavMotion.spatialSnappy(), label = "vidTrack")
     val thumbRadius by animateDpAsState(if (isDragging) 9.5.dp else 6.5.dp, PranavMotion.spatialBouncy(), label = "vidThumb")
     val accent = MaterialTheme.colorScheme.primary
+    val accentGradient = LocalPranavColors.current.accentGradient
 
     fun checkChapterHaptic(ms: Long) {
         val chs = latestChapters
@@ -610,7 +611,7 @@ fun GlowingVideoSeekbar(
         )
         if (activeX > 1f) {
             drawRoundRect(
-                brush = LocalPranavColors.current.accentGradient,
+                brush = accentGradient,
                 topLeft = Offset(0f, cy - strokePx / 2f),
                 size = Size(activeX, strokePx),
                 cornerRadius = CornerRadius(strokePx, strokePx),

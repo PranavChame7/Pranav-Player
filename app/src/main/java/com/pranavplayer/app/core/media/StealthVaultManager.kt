@@ -265,6 +265,7 @@ class StealthVaultManager @Inject constructor(
                     inp.copyTo(out, 64 * 1024)
                 }
             } ?: error("Could not open export destination.")
+            Unit
         }
     }
 

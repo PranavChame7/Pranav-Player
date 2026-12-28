@@ -109,7 +109,7 @@ class PranavPlaybackService : MediaLibraryService() {
         ensurePlaybackNotificationChannel()
 
         val rustProcessor = sharedAudioProcessor
-        val renderersFactory = object : NextRenderersFactory(this) {
+        val renderersFactory = object : NextRenderersFactory(this@PranavPlaybackService) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
@@ -549,7 +549,7 @@ class PranavPlaybackService : MediaLibraryService() {
         val secProcessor = RustAudioProcessor(sharedAudioProcessor.currentSettings()).also {
             secondaryAudioProcessor = it
         }
-        val secRenderers = object : NextRenderersFactory(this) {
+        val secRenderers = object : NextRenderersFactory(this@PranavPlaybackService) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
