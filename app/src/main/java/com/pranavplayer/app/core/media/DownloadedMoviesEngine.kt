@@ -34,12 +34,12 @@ object DownloadedNameCleaner {
 
     fun clean(rawFileName: String): CleanedMovieName {
         val rawStem = extRegex.replace(rawFileName.trim(), "")
-        var cur = rawStem.trim()
+        var cur = rawStem.replace('_', ' ').trim()
         repeat(4) {
             val next = leadingSiteRegex.replace(cur, "").trim()
             if (next.isNotBlank() && next != cur) cur = next
         }
-        cur = domainRegex.replace(cur, " ").replace('_', ' ')
+        cur = domainRegex.replace(cur, " ")
 
         val seMatch = seasonEpRegex.find(cur)
         val yearMatch = yearRegex.findAll(cur).filter { it.range.first > 0 }.lastOrNull()
