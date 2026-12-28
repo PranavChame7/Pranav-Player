@@ -694,7 +694,7 @@ class LibraryViewModel @Inject constructor(
         ensureStateRow(video)
         val cleaned = newTitle?.trim()?.takeIf { it.isNotBlank() }
         playbackStateDao.updateCustomTitle(video.mediaKey, cleaned)
-        _events.emit(LibraryEvent.Snackbar(if (cleaned != null) "Title updated to "$cleaned"" else "Title reset to auto-cleaned name"))
+        _events.emit(LibraryEvent.Snackbar(if (cleaned != null) "Title updated to \"$cleaned\"" else "Title reset to auto-cleaned name"))
     }
 
     /** Phase 3: Permanently pairs an external subtitle file with a movie (remembered across restarts). */
@@ -708,7 +708,7 @@ class LibraryViewModel @Inject constructor(
         ensureStateRow(video)
         playbackStateDao.updateExternalSubtitleUri(video.mediaKey, subtitleUri.toString())
         val subName = subtitleUri.lastPathSegment?.substringAfterLast('/') ?: "subtitle"
-        _events.emit(LibraryEvent.Snackbar("Attached "$subName" to ${video.effectiveTitle(true)}"))
+        _events.emit(LibraryEvent.Snackbar("Attached \"$subName\" to ${video.effectiveTitle(true)}"))
     }
 
     fun clearAttachedSubtitle(video: VideoItem) = viewModelScope.launch(Dispatchers.IO) {

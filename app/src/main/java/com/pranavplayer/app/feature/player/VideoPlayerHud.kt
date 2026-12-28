@@ -757,9 +757,9 @@ internal fun MovieFinishedActionOverlay(
             text = {
                 Text(
                     if (fileSizeBytes > 0L) {
-                        ""$mediaTitle" will be permanently removed and you will free ${FormatUtils.formatFileSize(fileSizeBytes)}."
+                        "\"$mediaTitle\" will be permanently removed and you will free ${FormatUtils.formatFileSize(fileSizeBytes)}."
                     } else {
-                        ""$mediaTitle" will be permanently removed from storage."
+                        "\"$mediaTitle\" will be permanently removed from storage."
                     }
                 )
             },

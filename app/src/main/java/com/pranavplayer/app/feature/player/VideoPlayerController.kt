@@ -110,7 +110,7 @@ object VideoFormatPolicy {
             mimeType?.contains("real", ignoreCase = true) == true -> "RMVB"
             else -> "WMV / ASF / RMVB"
         }
-        return "$formatLabel files are not supported by Media3. Use "Open in another app" to play this file."
+        return "$formatLabel files are not supported by Media3. Use \"Open in another app\" to play this file."
     }
 }
 
