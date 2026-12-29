@@ -141,6 +141,7 @@ fun ContinueWatchingCarousel(
                 .semantics { contentDescription = "Resume $heroTitle, $heroRemaining" },
             shape = PranavShapes.Card,
             color = colors.glassCardFill,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, colors.glassHighlightBorder),
             shadowElevation = 12.dp,
         ) {
@@ -385,6 +386,7 @@ fun NewDownloadsCarousel(
                         .semantics { contentDescription = "Play $title, ${FormatUtils.formatFileSize(video.sizeBytes)}" },
                     shape = PranavShapes.Card,
                     color = colors.glassCardFill,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, colors.glassHighlightBorder),
                     shadowElevation = 6.dp,
                 ) {
@@ -490,6 +492,7 @@ fun FolderCard(
             .clickable(onClick = onClick),
         shape = PranavShapes.Card,
         color = colors.glassCardFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, colors.glassHighlightBorder),
         shadowElevation = 4.dp,
     ) {
@@ -546,6 +549,7 @@ fun DetailedVideoRow(
             ),
         shape = PranavShapes.Card,
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else LocalPranavColors.current.glassCardFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = if (isSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
         shadowElevation = 3.dp,
     ) {
@@ -592,6 +596,7 @@ fun CompactVideoRow(
         ),
         shape = PranavShapes.Card,
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else LocalPranavColors.current.glassCardFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = if (isSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -633,6 +638,7 @@ fun GridVideoCard(
             ),
         shape = PranavShapes.Card,
         color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else LocalPranavColors.current.glassCardFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = if (isSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
         shadowElevation = 4.dp,
     ) {
@@ -666,6 +672,7 @@ fun SeriesCard(
             .clickable(onClick = onOpenSeries),
         shape = PranavShapes.Card,
         color = LocalPranavColors.current.glassCardFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, LocalPranavColors.current.glassHighlightBorder),
         shadowElevation = 5.dp,
     ) {
@@ -698,8 +705,8 @@ fun SeriesCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Text("Resume ${series.resumeLabel}", style = TabularLabelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.PlayArrow, null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
+                        Text("Resume ${series.resumeLabel}", style = TabularLabelSmall, color = colors.onAccent, fontWeight = FontWeight.Bold)
                     }
                 }
             }

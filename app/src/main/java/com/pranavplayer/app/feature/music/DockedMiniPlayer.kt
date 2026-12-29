@@ -130,6 +130,7 @@ fun DockedMiniPlayer(
             },
         shape = PranavShapes.Card,
         color = colors.glassElevatedFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, colors.glassHighlightBorder),
         shadowElevation = 10.dp,
     ) {

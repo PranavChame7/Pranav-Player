@@ -481,7 +481,7 @@ fun ResumeLastVideoFab(
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = "${stringResource(R.string.action_resume)} ${video.effectiveTitle(cleanTitleMode)}",
-                        tint = Color.White,
+                        tint = colors.onAccent,
                         modifier = Modifier.size(30.dp),
                     )
                 }

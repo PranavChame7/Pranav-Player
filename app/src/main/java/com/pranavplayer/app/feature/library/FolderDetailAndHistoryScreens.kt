@@ -384,6 +384,7 @@ fun SeriesDetailScreen(
                         .clickable { onPlayEpisode(series.resumeEpisode) },
                     shape = PranavShapes.Card,
                     color = colors.glassCardFill,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, colors.glassHighlightBorder),
                     shadowElevation = 10.dp,
                 ) {
@@ -450,6 +451,7 @@ fun SeriesDetailScreen(
                         .clickable { onPlayEpisode(ep) },
                     shape = PranavShapes.Card,
                     color = colors.glassCardFill,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, colors.glassHighlightBorder),
                     shadowElevation = 4.dp,
                 ) {

@@ -1,4 +1,4 @@
-name: Build & Release Pranav Player v10.2.0
+name: Build & Release Pranav Player v10.3.0
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ on:
       release_tag:
         description: "GitHub Release tag"
         required: true
-        default: "v10.2.0"
+        default: "v10.3.0"
         type: string
   push:
     tags:
@@ -30,13 +30,13 @@ permissions:
 
 jobs:
   build-and-release:
-    name: Rust Core + Pranav Player v10.2.0 APK
+    name: Rust Core + Pranav Player v10.3.0 APK
     runs-on: ubuntu-latest
 
     env:
       PINNED_NDK_VERSION: "27.2.12479018"
       GRADLE_VERSION: "8.11.1"
-      APP_VERSION: "10.2.0"
+      APP_VERSION: "10.3.0"
 
     steps:
       - name: Checkout repository
@@ -137,7 +137,7 @@ jobs:
         with:
           gradle-version: ${{ env.GRADLE_VERSION }}
 
-      - name: Bundle Outfit + Plus Jakarta Sans Variable Fonts (Build-Time Only; App Remains 100% Offline)
+      - name: Bundle Static Bold Outfit + Plus Jakarta Sans Fonts (Build-Time Only; App Remains 100% Offline)
         run: |
           mkdir -p app/src/main/res/font
           fetch_font() {
@@ -153,8 +153,13 @@ jobs:
               fi
             fi
           }
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/Outfit%5Bwght%5D.ttf" "app/src/main/res/font/outfit_variable.ttf"
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" "app/src/main/res/font/plus_jakarta_sans_variable.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/static/Outfit-SemiBold.ttf" "app/src/main/res/font/outfit_semibold.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/static/Outfit-Bold.ttf" "app/src/main/res/font/outfit_bold.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/static/Outfit-ExtraBold.ttf" "app/src/main/res/font/outfit_extrabold.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-Medium.ttf" "app/src/main/res/font/plus_jakarta_medium.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-SemiBold.ttf" "app/src/main/res/font/plus_jakarta_semibold.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-Bold.ttf" "app/src/main/res/font/plus_jakarta_bold.ttf"
+          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-ExtraBold.ttf" "app/src/main/res/font/plus_jakarta_extrabold.ttf"
 
       - name: Ensure Gradle Wrapper Jar
         run: |
@@ -302,7 +307,7 @@ jobs:
       - name: Upload APK & Checksum Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: pranav-player-v10.2.0-apks
+          name: pranav-player-v10.3.0-apks
           path: dist-apks/*
           if-no-files-found: error
 

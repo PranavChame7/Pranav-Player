@@ -211,6 +211,7 @@ fun MusicLibraryView(
                                                     .clickable { onPlayTracks(list, 0, false) },
                                                 shape = PranavShapes.Card,
                                                 color = colors.glassCardFill,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
                                                 border = BorderStroke(1.dp, colors.glassHighlightBorder),
                                                 shadowElevation = 6.dp,
                                             ) {
@@ -237,6 +238,7 @@ fun MusicLibraryView(
                                     .clickable { onPlayTracks(list, 0, false) },
                                 shape = PranavShapes.Card,
                                 color = colors.glassCardFill,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, colors.glassHighlightBorder),
                                 shadowElevation = 4.dp,
                             ) {
@@ -284,6 +286,7 @@ fun MusicLibraryView(
                                     .clickable { onPlayTracks(list, 0, false) },
                                 shape = PranavShapes.Card,
                                 color = colors.glassCardFill,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, colors.glassHighlightBorder),
                                 shadowElevation = 4.dp,
                             ) {
@@ -348,6 +351,7 @@ fun MusicLibraryView(
                                         .clickable { selectedFolderPath = folder.path },
                                     shape = PranavShapes.Card,
                                     color = colors.glassCardFill,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(1.dp, colors.glassHighlightBorder),
                                     shadowElevation = 4.dp,
                                 ) {
@@ -428,15 +432,16 @@ private fun MusicTrackList(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.Shuffle, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Shuffle, null, tint = colors.onAccent, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Shuffle All (${tracks.size})", style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Shuffle All (${tracks.size})", style = MaterialTheme.typography.labelLarge, color = colors.onAccent, fontWeight = FontWeight.Bold)
                             }
                         }
                         Surface(
                             onClick = { onPlayTracks(tracks, 0, false) },
                             shape = PranavShapes.Pill,
                             color = colors.glassCardFill,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(1.dp, colors.glassHighlightBorder),
                             shadowElevation = 4.dp,
                             modifier = Modifier.weight(0.78f),
@@ -468,6 +473,7 @@ private fun MusicTrackList(
                         .clickable { onPlayTracks(tracks, idx, false) },
                     shape = PranavShapes.Card,
                     color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f) else colors.glassCardFill,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = if (isActive) BorderStroke(1.2.dp, colors.accentCyan) else BorderStroke(1.dp, colors.glassHighlightBorder),
                     shadowElevation = if (isActive) 6.dp else 3.dp,
                 ) {

@@ -1,3 +1,16 @@
+## v10.3.0 (versionCode 103) — Clean Bold Typography, High-Contrast Glass Home, Working Downloads & Minimal Pro Player HUD
+
+- **Fixed Black-on-Dark Text Bug (`Theme.kt`, `PranavNavGraph.kt`, `VideoItemCards.kt`, `MusicLibraryScreen.kt`, `MoreScreen.kt`, `DockedMiniPlayer.kt`, `InteractiveControls.kt`, `FolderDetailAndHistoryScreens.kt`):** Explicitly set `contentColor = MaterialTheme.colorScheme.onBackground` / `onSurface` on transparent `Scaffold` and every frosted glass `Surface`, plus provided `LocalContentColor` in `PranavPlayerTheme` and contrast-safe `onAccent` text/icons on bright accent pills.
+- **Switched to Static Bold Fonts (`Theme.kt`, `.github/workflows/build.yml`):** Replaced variable fonts (which rendered at thin weight 100 on HyperOS) with **static bold TTFs** (`Outfit-SemiBold/Bold/ExtraBold` + `PlusJakartaSans-Medium/SemiBold/Bold/ExtraBold`) and backed `TabularLabelSmall`/`Medium`/`BodySmall` with `MaterialTheme.typography` so OEM system fonts never leak into timers or badges.
+- **Clean, Clutter-Free Video Player HUD (`VideoPlayerHud.kt`, `VideoPlayerScreen.kt`):**
+  - Removed the permanent floating subtitle delay / Move-Size overlay (now appears ONLY when explicitly opened via "Move / Resize on Screen" inside Subtitles).
+  - Removed permanently pinned left/right brightness & volume bars (segmented glass capsules appear smoothly only during swipe gestures).
+  - Kept ONLY essential controls on screen: Top (**Back**, **Bold Title**, **Decoder**, **PiP**, **More**); Center (**-10s**, **Play/Pause**, **+10s**); Bottom (**Seekbar**, **Lock**, **Audio & Subs**, **Speed**, **Fit**, **Rotate**, **Next Ep**). All extra tools (Enhance, Clear Voice, EQ, Pop-Up, Bookmarks, A-B Loop, Screenshot, Sleep Timer) live neatly inside **More**.
+- **Clean Home Screen & Working Downloads Section (`VideoHomeScreen.kt`, `PranavNavGraph.kt`):**
+  - Trimmed top bar actions so **Pranav Player** stays on one crisp bold line.
+  - Removed the crowded duplicate `New Downloads` strip from `Folders` so Home opens cleanly to Continue Watching + Local Folders.
+  - Rebuilt the **Downloads** tab to list every video from `Download` & `Movies` folders (no 15-item cap, no random Camera clips) with **All / Movies (>20m) / Unwatched** filters, live search, total storage size, and **Clean Storage**.
+
 ## v10.2.0 (versionCode 102) — Enhanced MX + VLC + iPhone Liquid Glass Cinema Player
 
 - **MX + VLC Segmented Glass Edge Sliders (`InteractiveControls.kt`, `VideoPlayerHud.kt`, `VideoPlayerScreen.kt`):**

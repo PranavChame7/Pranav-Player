@@ -369,6 +369,7 @@ fun <T> LiquidSegmentedPill(
             .liquidGlassSheen(cornerRadius = 20.dp, isLight = tokens.isLightTheme),
         shape = PranavShapes.Pill,
         color = colors.glassCardFill,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, colors.glassHighlightBorder),
         shadowElevation = 4.dp,
     ) {
@@ -420,7 +421,7 @@ fun <T> LiquidSegmentedPill(
                             Icon(
                                 imageVector = iconOf(item),
                                 contentDescription = null,
-                                tint = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isSelected) colors.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(if (isCompact4) 14.dp else 17.dp)
                                     .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
@@ -430,8 +431,8 @@ fun <T> LiquidSegmentedPill(
                         Text(
                             text = labelOf(item),
                             style = if (isCompact4) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = if (isSelected) colors.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -745,13 +746,20 @@ fun VaultHeaderUnlockTitle(
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = colors.onAccent,
                     modifier = Modifier.size(21.dp),
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
-        Text("Pranav Player", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = "Pranav Player",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1151,6 +1159,7 @@ fun <T> FloatingGlassNavigationBar(
                 .liquidGlassSheen(cornerRadius = 28.dp, isLight = tokens.isLightTheme),
             shape = PranavShapes.FloatingDock,
             color = colors.glassElevatedFill,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = BorderStroke(1.dp, colors.glassHighlightBorder),
             shadowElevation = 14.dp,
         ) {

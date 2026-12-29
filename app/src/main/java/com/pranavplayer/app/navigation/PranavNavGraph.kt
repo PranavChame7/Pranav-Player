@@ -579,6 +579,7 @@ fun PranavAppRoot(
                     Scaffold(
                         modifier = Modifier.weight(1f).fillMaxHeight().nestedScroll(scrollBehavior.nestedScrollConnection),
                         containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onBackground,
                         snackbarHost = { SnackbarHost(snackbar) },
                         topBar = {
                             if (libraryState.isSelectionMode && destination == MainDestination.VIDEOS) {
@@ -610,9 +611,6 @@ fun PranavAppRoot(
                                     },
                                     actions = {
                                         if (destination == MainDestination.VIDEOS) {
-                                            IconButton(onClick = { navController.navigate(Routes.WATCH_LOG) }) {
-                                                Icon(Icons.Rounded.History, contentDescription = "Watch Log")
-                                            }
                                             IconButton(onClick = {
                                                 searchOpen = !searchOpen
                                                 if (searchOpen && videoSubTab == VideoSubTab.FOLDERS) videoSubTab = VideoSubTab.ALL_VIDEOS
@@ -642,6 +640,8 @@ fun PranavAppRoot(
                                     colors = TopAppBarDefaults.topAppBarColors(
                                         containerColor = Color.Transparent,
                                         scrolledContainerColor = extColors.glassElevatedFill,
+                                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                                        actionIconContentColor = MaterialTheme.colorScheme.onBackground,
                                     ),
                                 )
                             }

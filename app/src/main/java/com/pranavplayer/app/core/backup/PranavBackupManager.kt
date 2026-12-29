@@ -141,7 +141,7 @@ data class BackupTagOverride(
 @Serializable
 data class PranavBackupPayload(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val appVersion: String = "10.2.0",
+    val appVersion: String = "10.3.0",
     val exportedAt: Long = System.currentTimeMillis(),
     val bluetoothAudioDelayMs: Long = 0L,
     val autotuneStrengthPercent: Int = 0,

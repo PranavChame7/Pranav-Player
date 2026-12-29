@@ -1421,9 +1421,9 @@ private fun VideoPlayerContent(
             }
         }
 
-        // Phase 5 (#3): Quick on-screen subtitle delay + Move / Size bar
+        // Phase 5 (#3): On-screen subtitle Move / Size & Delay bar ONLY when explicitly enabled from Subtitles sheet
         AnimatedVisibility(
-            visible = hasActiveSubtitles && (subAdjustMode || controlsShowingUnlocked) && !isScrubbing && !isInPipMode && playbackFailure == null && !showMovieFinishedOverlay && askResumePromptMs == null,
+            visible = subAdjustMode && !isScrubbing && !isInPipMode && playbackFailure == null && !showMovieFinishedOverlay && askResumePromptMs == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
@@ -1577,7 +1577,7 @@ private fun VideoPlayerContent(
             isAbLoopActive = abLoopA >= 0L,
             canOpenPopup = !isVaultItem,
             hasNextVideo = hasNextVideo && onPlayNextVideo != null,
-            showEdgeSliders = isLandscape && liquidLevelHud == null && !isScrubbing,
+            showEdgeSliders = false,
             brightnessPercent = currentBrightnessPct,
             volumePercent = virtualVolume200.toInt(),
             isSleepTimerActive = sleepTimerEndMs > 0L || sleepAtEndOfVideo,

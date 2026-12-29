@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -32,12 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,11 +47,9 @@ import com.pranavplayer.app.core.datastore.ThemeMode
 
 /**
  * Midnight Liquid Glass & Private Cinema Palette Constants.
- * Combines deep obsidian velvet surfaces with luminous iPhone-style specular glass highlights
- * and vibrant dual-tone Aurora Ember accents.
+ * High-contrast bold white typography over deep obsidian frosted glass surfaces.
  */
 object PranavPalette {
-    // Canonical Private Cinema constants (kept for backward compatibility)
     val CinemaBackground = Color(0xFF0B0E14)
     val CinemaSurface = Color(0xFF141A24)
     val CinemaRaised = Color(0xFF1D2533)
@@ -61,13 +59,12 @@ object PranavPalette {
     val CinemaOnAmber = Color(0xFF1A1100)
     val VideoPureBlack = Color(0xFF000000)
 
-    // v9.7 Midnight Liquid Glass constants (inspired by v8.0.0 + iOS Liquid Glass)
     val MidnightBackground = Color(0xFF07080C)
     val MidnightSurface = Color(0xFF12151E)
     val MidnightRaised = Color(0xFF1A1F2B)
     val MidnightHighest = Color(0xFF242A3A)
     val MidnightText = Color(0xFFF8FAFC)
-    val MidnightMuted = Color(0xFF9AA3B6)
+    val MidnightMuted = Color(0xFFA0AABF)
     val AuroraEmberStart = Color(0xFFFF7A00)
     val AuroraEmberEnd = Color(0xFFFF3D71)
 
@@ -131,6 +128,7 @@ data class PranavExtendedColors(
     val accentCyan: Color,
     val accentViolet: Color,
     val accentGradient: Brush,
+    val onAccent: Color,
     val badgeNew: Color,
     val badgeHdr: Color,
     val badge4k: Color,
@@ -149,14 +147,15 @@ val LocalPranavColors = staticCompositionLocalOf {
         glassHighlightBorder = Brush.verticalGradient(
             listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.03f))
         ),
-        glassCardFill = Color(0xCC121621),
-        glassElevatedFill = Color(0xDE1B2030),
+        glassCardFill = Color(0xD9121622),
+        glassElevatedFill = Color(0xE81B2030),
         glassSpecularSheen = Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.02f), Color.Transparent)
+            listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f), Color.Transparent)
         ),
         accentCyan = PranavPalette.AuroraEmberStart,
         accentViolet = PranavPalette.AuroraEmberEnd,
         accentGradient = Brush.horizontalGradient(listOf(PranavPalette.AuroraEmberStart, PranavPalette.AuroraEmberEnd)),
+        onAccent = Color.White,
         badgeNew = Color(0xFF22C55E),
         badgeHdr = Color(0xFFF59E0B),
         badge4k = PranavPalette.AuroraEmberStart,
@@ -235,59 +234,91 @@ private val LiquidGlassLightScheme = lightColorScheme(
 )
 
 /**
- * Loads bundled variable fonts (`outfit_variable.ttf` for display headings,
- * `plus_jakarta_sans_variable.ttf` for crisp UI body) with automatic fallback
- * to `manrope_variable` and Android system fonts (including Hindi/Marathi Devanagari).
+ * Loads bundled STATIC bold-forward TTF fonts (avoiding Android/HyperOS variable-font thin-axis bugs).
+ * Normal -> Medium(500), Medium -> SemiBold(600), SemiBold -> Bold(700), Bold/ExtraBold -> ExtraBold(800).
  */
-@OptIn(ExperimentalTextApi::class)
-private fun loadVariableFontFamily(context: Context, vararg resNames: String): FontFamily {
-    for (name in resNames) {
-        val resId = context.resources.getIdentifier(name, "font", context.packageName)
-        if (resId == 0) continue
-        val loaded = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                FontFamily(
-                    Font(resId, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-                    Font(resId, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-                    Font(resId, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-                    Font(resId, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-                    Font(resId, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800))),
-                )
-            } else {
-                FontFamily(Font(resId, FontWeight.Normal))
-            }
-        }.getOrNull()
-        if (loaded != null) return loaded
-    }
-    return FontFamily.SansSerif
+private fun loadStaticFontFamily(
+    context: Context,
+    mediumName: String,
+    semiBoldName: String,
+    boldName: String,
+    extraBoldName: String,
+): FontFamily {
+    fun id(name: String): Int = context.resources.getIdentifier(name, "font", context.packageName)
+    val mId = id(mediumName)
+    val sbId = id(semiBoldName)
+    val bId = id(boldName)
+    val ebId = id(extraBoldName)
+    val fallback = bId.takeIf { it != 0 } ?: sbId.takeIf { it != 0 } ?: mId.takeIf { it != 0 } ?: ebId
+    if (fallback == 0) return FontFamily.SansSerif
+    return runCatching {
+        FontFamily(
+            Font(mId.takeIf { it != 0 } ?: fallback, FontWeight.Normal),
+            Font(sbId.takeIf { it != 0 } ?: fallback, FontWeight.Medium),
+            Font(bId.takeIf { it != 0 } ?: fallback, FontWeight.SemiBold),
+            Font(ebId.takeIf { it != 0 } ?: bId.takeIf { it != 0 } ?: fallback, FontWeight.Bold),
+            Font(ebId.takeIf { it != 0 } ?: bId.takeIf { it != 0 } ?: fallback, FontWeight.ExtraBold),
+        )
+    }.getOrDefault(FontFamily.SansSerif)
 }
 
 fun resolvePranavFontFamily(context: Context): FontFamily =
-    loadVariableFontFamily(context, "plus_jakarta_sans_variable", "manrope_variable")
+    loadStaticFontFamily(
+        context = context,
+        mediumName = "plus_jakarta_medium",
+        semiBoldName = "plus_jakarta_semibold",
+        boldName = "plus_jakarta_bold",
+        extraBoldName = "plus_jakarta_extrabold",
+    )
 
 fun resolvePranavDisplayFontFamily(context: Context): FontFamily =
-    loadVariableFontFamily(context, "outfit_variable", "plus_jakarta_sans_variable", "manrope_variable")
+    loadStaticFontFamily(
+        context = context,
+        mediumName = "outfit_semibold",
+        semiBoldName = "outfit_bold",
+        boldName = "outfit_bold",
+        extraBoldName = "outfit_extrabold",
+    )
 
-/** Canonical Type Scale: 28, 20, 16, 14, and 12 sp with tabular digits for timers. */
-val TabularLabelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
-val TabularLabelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
-val TabularBodySmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
+/**
+ * Bold-forward Tabular TextStyles backed directly by MaterialTheme.typography
+ * so bundled fonts ALWAYS apply and OEM/custom system fonts never leak in.
+ */
+val TabularLabelSmall: TextStyle
+    @Composable get() = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    )
+
+val TabularLabelMedium: TextStyle
+    @Composable get() = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+    )
+
+val TabularBodySmall: TextStyle
+    @Composable get() = MaterialTheme.typography.bodySmall.copy(
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum",
+    )
 
 fun buildPranavTypography(
     fontFamily: FontFamily,
     displayFontFamily: FontFamily = fontFamily,
 ): Typography = Typography(
-    displaySmall = TextStyle(fontFamily = displayFontFamily, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineSmall = TextStyle(fontFamily = displayFontFamily, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.35).sp),
+    displaySmall = TextStyle(fontFamily = displayFontFamily, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
+    headlineSmall = TextStyle(fontFamily = displayFontFamily, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.35).sp),
     titleLarge = TextStyle(fontFamily = displayFontFamily, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
-    titleMedium = TextStyle(fontFamily = displayFontFamily, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.15).sp),
-    titleSmall = TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontFamily = fontFamily, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum"),
-    labelLarge = TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-    labelMedium = TextStyle(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-    labelSmall = TextStyle(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+    titleMedium = TextStyle(fontFamily = displayFontFamily, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.15).sp),
+    titleSmall = TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold),
+    bodyLarge = TextStyle(fontFamily = fontFamily, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    bodyMedium = TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    bodySmall = TextStyle(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+    labelLarge = TextStyle(fontFamily = fontFamily, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+    labelMedium = TextStyle(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+    labelSmall = TextStyle(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
 )
 
 @Composable
@@ -318,15 +349,12 @@ fun PranavPlayerTheme(
         else -> Color(accentPreset.secondaryArgb)
     }
     val chosenOnPrimary = when {
-        isLight -> Color.White
-        accentPreset == AccentPreset.PURE_PLATINUM -> PranavPalette.MidnightBackground
-        accentPreset == AccentPreset.ELECTRIC_CYAN -> Color(0xFF001C24)
-        accentPreset == AccentPreset.EMERALD_NEON -> Color(0xFF022C22)
-        else -> Color(0xFF140800)
+        chosenPrimary.luminance() > 0.56f -> Color(0xFF0A0D14)
+        else -> Color.White
     }
 
     val finalScheme = if (dynamicRequested) {
-        base
+        base.copy(onPrimary = chosenOnPrimary)
     } else if (isLight) {
         base.copy(
             primary = chosenPrimary,
@@ -348,7 +376,7 @@ fun PranavPlayerTheme(
         )
     }
 
-    val hairline = if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.11f)
+    val hairline = if (isLight) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.12f)
     val glassRim = if (isLight) {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.08f)))
     } else {
@@ -357,18 +385,20 @@ fun PranavPlayerTheme(
     val glassSheen = if (isLight) {
         Brush.linearGradient(listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.10f), Color.Transparent))
     } else {
-        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.02f), Color.Transparent))
+        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f), Color.Transparent))
     }
     val cardFill = when {
-        isLight -> Color.White.copy(alpha = 0.86f)
-        themeMode == ThemeMode.AMOLED_BLACK -> Color(0xCC0D1017)
-        else -> Color(0xCC121621)
+        isLight -> Color.White.copy(alpha = 0.90f)
+        themeMode == ThemeMode.AMOLED_BLACK -> Color(0xD90E1119)
+        else -> Color(0xD9121622)
     }
     val elevatedFill = when {
-        isLight -> Color.White.copy(alpha = 0.94f)
-        themeMode == ThemeMode.AMOLED_BLACK -> Color(0xE0141824)
-        else -> Color(0xDE1B2030)
+        isLight -> Color.White.copy(alpha = 0.96f)
+        themeMode == ThemeMode.AMOLED_BLACK -> Color(0xE8141824)
+        else -> Color(0xE81B2030)
     }
+    val avgAccentLuma = (finalScheme.primary.luminance() + finalScheme.secondary.luminance()) * 0.5f
+    val onAccentColor = if (avgAccentLuma > 0.52f) Color(0xFF0A0D14) else Color.White
 
     val extended = PranavExtendedColors(
         hairlineBorder = hairline,
@@ -379,6 +409,7 @@ fun PranavPlayerTheme(
         accentCyan = finalScheme.primary,
         accentViolet = finalScheme.secondary,
         accentGradient = Brush.horizontalGradient(listOf(finalScheme.primary, finalScheme.secondary)),
+        onAccent = onAccentColor,
         badgeNew = Color(0xFF22C55E),
         badgeHdr = Color(0xFFF59E0B),
         badge4k = finalScheme.primary,
@@ -404,14 +435,15 @@ fun PranavPlayerTheme(
         buildPranavTypography(fontFamily = bodyFontFamily, displayFontFamily = displayFontFamily)
     }
 
-    CompositionLocalProvider(
-        LocalPranavColors provides extended,
-        LocalPranavTokens provides designTokens,
+    MaterialTheme(
+        colorScheme = finalScheme,
+        typography = typography,
+        shapes = PranavShapes.Material,
     ) {
-        MaterialTheme(
-            colorScheme = finalScheme,
-            typography = typography,
-            shapes = PranavShapes.Material,
+        CompositionLocalProvider(
+            LocalPranavColors provides extended,
+            LocalPranavTokens provides designTokens,
+            LocalContentColor provides finalScheme.onBackground,
             content = content,
         )
     }

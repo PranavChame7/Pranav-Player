@@ -83,6 +83,7 @@ import com.pranavplayer.app.core.ui.components.LiquidSegmentedPill
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Movie
+import com.pranavplayer.app.core.media.DownloadedLibraryHelper
 
 enum class VideoSubTab(val label: String, val labelRes: Int) {
     FOLDERS("Folders", R.string.tab_folders),
@@ -300,43 +301,24 @@ fun VideoHomeScreen(
                                         Spacer(Modifier.height(6.dp))
                                     }
                                 }
-                                if (uiState.newDownloads.isNotEmpty() && currentTreePath.isEmpty() && uiState.searchQuery.isBlank()) {
-                                    item(key = "new_downloads_home") {
-                                        NewDownloadsCarousel(
-                                            items = uiState.newDownloads,
-                                            cleanTitleMode = cleanMode,
-                                            onPlay = onPlayVideo,
-                                            onOpenCleaner = onOpenStorageCleaner,
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                    }
-                                }
-                                if (uiState.webSeries.isNotEmpty() && currentTreePath.isEmpty() && uiState.searchQuery.isBlank()) {
-                                    item(key = "series_section_header") {
+                                if (uiState.preferences.folderViewMode == FolderViewMode.FLAT) {
+                                    item(key = "folders_count") {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text("Series", style = MaterialTheme.typography.titleMedium)
-                                            Text("${uiState.webSeries.size} show${if (uiState.webSeries.size == 1) "" else "s"}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                    items(uiState.webSeries.take(6), key = { "home_series_${it.showName}" }) { series ->
-                                        SeriesCard(
-                                            series = series,
-                                            onOpenSeries = { onOpenSeries(series) },
-                                            onResumeEpisode = { onPlayVideo(series.resumeEpisode) },
-                                            modifier = Modifier.padding(horizontal = 16.dp),
-                                        )
-                                    }
-                                    item(key = "series_section_spacer") { Spacer(Modifier.height(4.dp)) }
-                                }
-                                if (uiState.preferences.folderViewMode == FolderViewMode.FLAT) {
-                                    item(key = "folders_count") {
-                                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Folders", style = MaterialTheme.typography.titleMedium)
-                                            Text("${uiState.folders.size} folders · ${uiState.allVideos.size} videos", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                "Local Folders",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                            )
+                                            Text(
+                                                "${uiState.folders.size} folders · ${uiState.allVideos.size} videos",
+                                                style = TabularLabelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
                                     }
                                     items(uiState.folders, key = { it.path }) { folder ->
@@ -501,81 +483,106 @@ fun VideoHomeScreen(
                     }
 
                     VideoSubTab.DOWNLOADS -> {
-                        val downloadVideos = uiState.newDownloads
-                        val movies = remember(uiState.standaloneMovies, downloadVideos) {
-                            val dlKeys = downloadVideos.map { it.mediaKey }.toSet()
-                            uiState.standaloneMovies.filterNot { it.mediaKey in dlKeys }
+                        var dlFilter by remember { mutableStateOf(0) } // 0=All Downloads, 1=Movies (>20m), 2=Unwatched
+                        val q = uiState.searchQuery.trim()
+                        val allDownloads = remember(uiState.allVideos, q) {
+                            uiState.allVideos
+                                .filter { v ->
+                                    !v.isVaultItem && (
+                                        DownloadedLibraryHelper.isDownloadFolder(v.folderPath, v.folderName) ||
+                                            DownloadedLibraryHelper.isInMoviesFolder(v.folderPath, v.folderName)
+                                        )
+                                }
+                                .filter { v ->
+                                    q.isBlank() ||
+                                        v.effectiveTitle(cleanMode).contains(q, ignoreCase = true) ||
+                                        v.displayName.contains(q, ignoreCase = true)
+                                }
+                                .sortedWith(compareByDescending<VideoItem> { it.dateAddedSec }.thenByDescending { it.dateModifiedSec })
                         }
+                        val shownDownloads = remember(allDownloads, dlFilter) {
+                            when (dlFilter) {
+                                1 -> allDownloads.filter { it.durationMs >= 20L * 60_000L || DownloadedLibraryHelper.isInMoviesFolder(it.folderPath, it.folderName) }
+                                2 -> allDownloads.filter { !it.isWatched }
+                                else -> allDownloads
+                            }
+                        }
+                        val totalDlBytes = remember(shownDownloads) { shownDownloads.sumOf { it.sizeBytes } }
+
                         if (uiState.isLoading && uiState.allVideos.isEmpty()) {
                             VideoHomeLoadingSkeleton()
-                        } else if (downloadVideos.isEmpty() && movies.isEmpty()) {
+                        } else if (allDownloads.isEmpty()) {
                             EmptyStateView(
                                 icon = Icons.Rounded.Download,
-                                title = "No Downloaded Movies Yet",
-                                subtitle = "Movies saved in Internal Storage/Download or Movies appear here automatically with clean titles and one-tap play.",
-                                actionLabel = "Scan Again",
-                                onAction = onRefresh,
+                                title = if (q.isNotBlank()) "No Matching Downloads" else "No Downloaded Movies Yet",
+                                subtitle = "Videos saved in Internal Storage/Download or Movies appear here automatically with clean titles and one-tap play.",
+                                actionLabel = if (q.isNotBlank()) "Clear Search" else "Scan Again",
+                                onAction = if (q.isNotBlank()) { { onSearchChange("") } } else onRefresh,
                             )
                         } else {
-                            LazyColumn(
-                                contentPadding = PaddingValues(top = 10.dp, bottom = 148.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxSize(),
-                            ) {
-                                if (downloadVideos.isNotEmpty()) {
-                                    item(key = "dl_tab_header") {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "Recent Downloads (${downloadVideos.size})",
-                                                style = MaterialTheme.typography.titleMedium,
-                                            )
-                                            TextButton(onClick = onOpenStorageCleaner) {
-                                                Text("Clean Storage", color = MaterialTheme.colorScheme.primary)
-                                            }
-                                        }
+                            Column(Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Downloads & Movies",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                        Text(
+                                            text = "${shownDownloads.size} item${if (shownDownloads.size == 1) "" else "s"} · ${FormatUtils.formatFileSize(totalDlBytes)}",
+                                            style = TabularLabelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
-                                    items(downloadVideos, key = { "dl_tab_${it.mediaKey}" }) { v ->
-                                        Box(Modifier.padding(horizontal = 16.dp)) {
-                                            DetailedVideoRow(
-                                                video = v,
-                                                cleanTitleMode = cleanMode,
-                                                isSelected = v.mediaKey in uiState.selectedMediaKeys,
-                                                selectionMode = uiState.isSelectionMode,
-                                                highlightQuery = uiState.searchQuery,
-                                                onClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onPlayVideo(v) },
-                                                onLongClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onVideoMenu(v) },
-                                                onMoreClick = { onVideoMenu(v) },
-                                            )
-                                        }
+                                    TextButton(onClick = onOpenStorageCleaner) {
+                                        Text("Clean Storage", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
-                                if (movies.isNotEmpty()) {
-                                    item(key = "dl_movies_header") {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text("Movies Library", style = MaterialTheme.typography.titleMedium)
-                                            Text("${movies.size} movie${if (movies.size == 1) "" else "s"}", style = TabularLabelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    val chips = listOf("All (${allDownloads.size})", "Movies (>20m)", "Unwatched")
+                                    items(chips.size, key = { "dlf_$it" }) { idx ->
+                                        FilterChip(
+                                            selected = dlFilter == idx,
+                                            onClick = { dlFilter = idx },
+                                            label = { Text(chips[idx], fontWeight = if (dlFilter == idx) FontWeight.Bold else FontWeight.Medium) },
+                                        )
                                     }
-                                    items(movies, key = { "mov_tab_${it.mediaKey}" }) { v ->
-                                        Box(Modifier.padding(horizontal = 16.dp)) {
-                                            DetailedVideoRow(
-                                                video = v,
-                                                cleanTitleMode = cleanMode,
-                                                isSelected = v.mediaKey in uiState.selectedMediaKeys,
-                                                selectionMode = uiState.isSelectionMode,
-                                                highlightQuery = uiState.searchQuery,
-                                                onClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onPlayVideo(v) },
-                                                onLongClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onVideoMenu(v) },
-                                                onMoreClick = { onVideoMenu(v) },
-                                            )
+                                }
+                                if (shownDownloads.isEmpty()) {
+                                    EmptyStateView(
+                                        icon = Icons.Rounded.Download,
+                                        title = "Nothing Under This Filter",
+                                        subtitle = "Try switching back to All to see every video in Download & Movies.",
+                                        actionLabel = "Show All",
+                                        onAction = { dlFilter = 0 },
+                                    )
+                                } else {
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(top = 6.dp, bottom = 148.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    ) {
+                                        items(shownDownloads, key = { "dl_tab_${it.mediaKey}" }) { v ->
+                                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                                DetailedVideoRow(
+                                                    video = v,
+                                                    cleanTitleMode = cleanMode,
+                                                    isSelected = v.mediaKey in uiState.selectedMediaKeys,
+                                                    selectionMode = uiState.isSelectionMode,
+                                                    highlightQuery = uiState.searchQuery,
+                                                    onClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onPlayVideo(v) },
+                                                    onLongClick = { if (uiState.isSelectionMode) onToggleSelect(v) else onVideoMenu(v) },
+                                                    onMoreClick = { onVideoMenu(v) },
+                                                )
+                                            }
                                         }
                                     }
                                 }
