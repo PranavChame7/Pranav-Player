@@ -145,21 +145,43 @@ jobs:
             local dest="$2"
             if [[ ! -f "$dest" ]]; then
               local tmp="${RUNNER_TEMP}/$(basename "$dest")"
-              if curl -fsSL "$url" -o "$tmp" && [[ -s "$tmp" ]]; then
-                mv "$tmp" "$dest"
-              else
-                rm -f "$tmp" "$dest"
-                echo "Font download skipped for $(basename "$dest"); graceful fallback active."
+              curl -fsSL --retry 3 --retry-delay 2 "$url" -o "$tmp"
+              if [[ ! -s "$tmp" ]]; then
+                rm -f "$tmp"
+                echo "FATAL: Downloaded empty font for $(basename "$dest") from $url"
+                exit 1
               fi
+              mv "$tmp" "$dest"
             fi
           }
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/static/Outfit-SemiBold.ttf" "app/src/main/res/font/outfit_semibold.ttf"
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/static/Outfit-Bold.ttf" "app/src/main/res/font/outfit_bold.ttf"
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/outfit/static/Outfit-ExtraBold.ttf" "app/src/main/res/font/outfit_extrabold.ttf"
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-Medium.ttf" "app/src/main/res/font/plus_jakarta_medium.ttf"
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-SemiBold.ttf" "app/src/main/res/font/plus_jakarta_semibold.ttf"
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-Bold.ttf" "app/src/main/res/font/plus_jakarta_bold.ttf"
-          fetch_font "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/static/PlusJakartaSans-ExtraBold.ttf" "app/src/main/res/font/plus_jakarta_extrabold.ttf"
+          OUTFIT_COMMIT="902773808eb372f70fb34e8946dd1ffe604efc79"
+          PJS_COMMIT="163c006ff169bbb932757276b98a26f36a1409d8"
+          fetch_font "https://raw.githubusercontent.com/Outfitio/Outfit-Fonts/${OUTFIT_COMMIT}/fonts/ttf/Outfit-SemiBold.ttf" "app/src/main/res/font/outfit_semibold.ttf"
+          fetch_font "https://raw.githubusercontent.com/Outfitio/Outfit-Fonts/${OUTFIT_COMMIT}/fonts/ttf/Outfit-Bold.ttf" "app/src/main/res/font/outfit_bold.ttf"
+          fetch_font "https://raw.githubusercontent.com/Outfitio/Outfit-Fonts/${OUTFIT_COMMIT}/fonts/ttf/Outfit-ExtraBold.ttf" "app/src/main/res/font/outfit_extrabold.ttf"
+          fetch_font "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/${PJS_COMMIT}/fonts/ttf/PlusJakartaSans-Medium.ttf" "app/src/main/res/font/plus_jakarta_medium.ttf"
+          fetch_font "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/${PJS_COMMIT}/fonts/ttf/PlusJakartaSans-SemiBold.ttf" "app/src/main/res/font/plus_jakarta_semibold.ttf"
+          fetch_font "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/${PJS_COMMIT}/fonts/ttf/PlusJakartaSans-Bold.ttf" "app/src/main/res/font/plus_jakarta_bold.ttf"
+          fetch_font "https://raw.githubusercontent.com/tokotype/PlusJakartaSans/${PJS_COMMIT}/fonts/ttf/PlusJakartaSans-ExtraBold.ttf" "app/src/main/res/font/plus_jakarta_extrabold.ttf"
+          python3 - <<'PY'
+          import os, sys
+          expected = [
+              "outfit_semibold.ttf", "outfit_bold.ttf", "outfit_extrabold.ttf",
+              "plus_jakarta_medium.ttf", "plus_jakarta_semibold.ttf",
+              "plus_jakarta_bold.ttf", "plus_jakarta_extrabold.ttf",
+          ]
+          valid_magics = (b"\x00\x01\x00\x00", b"OTTO", b"true")
+          for name in expected:
+              path = os.path.join("app/src/main/res/font", name)
+              if not os.path.isfile(path):
+                  sys.exit(f"ERROR: Missing font {path}")
+              size = os.path.getsize(path)
+              with open(path, "rb") as f:
+                  magic = f.read(4)
+              if size < 20_000 or magic not in valid_magics:
+                  sys.exit(f"ERROR: Invalid font {path} (size={size}, magic={magic!r})")
+              print(f"OK font: {name} ({size} bytes)")
+          PY
 
       - name: Ensure Gradle Wrapper Jar
         run: |
@@ -299,6 +321,35 @@ jobs:
           for apk in dist-apks/*.apk; do
             "${BUILD_TOOLS}/zipalign" -c -P 16 -v 4 "$apk"
           done
+
+      - name: "HARD GATE 3 — Bundled Static Bold Fonts Proof (aapt2)"
+        run: |
+          python3 - <<'PY'
+          import glob, re, subprocess, sys, os, zipfile
+          aapt2 = os.path.join(os.environ["BUILD_TOOLS"], "aapt2")
+          expected = [
+              "font/outfit_semibold",
+              "font/outfit_bold",
+              "font/outfit_extrabold",
+              "font/plus_jakarta_medium",
+              "font/plus_jakarta_semibold",
+              "font/plus_jakarta_bold",
+              "font/plus_jakarta_extrabold",
+          ]
+          for apk in sorted(glob.glob("dist-apks/*.apk")):
+              out = subprocess.check_output([aapt2, "dump", "resources", apk], text=True)
+              with zipfile.ZipFile(apk, "r") as zf:
+                  sizes = {info.filename: info.file_size for info in zf.infolist()}
+              for res_name in expected:
+                  m = re.search(rf"resource 0x[0-9a-f]+ {re.escape(res_name)}\b\s*\n\s*\(\) \(file\) (res/[^\s]+)", out)
+                  if not m:
+                      sys.exit(f"ERROR: {apk} missing resource {res_name}")
+                  entry = m.group(1)
+                  size = sizes.get(entry, 0)
+                  if size < 20_000:
+                      sys.exit(f"ERROR: {apk} {res_name} -> {entry} too small ({size} bytes; shrunk?)")
+                  print(f"OK font bundled: {os.path.basename(apk)} {res_name} -> {entry} ({size} bytes)")
+          PY
 
       - name: Generate SHA256SUMS.txt
         working-directory: dist-apks

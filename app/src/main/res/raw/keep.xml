@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@font/outfit_semibold,@font/outfit_bold,@font/outfit_extrabold,@font/plus_jakarta_medium,@font/plus_jakarta_semibold,@font/plus_jakarta_bold,@font/plus_jakarta_extrabold" />
